@@ -162,7 +162,7 @@ function showResetStep(data) {
   qsa('.steps span').forEach((step, index) => step.classList.toggle('done', index <= 1));
   showAlert(alertBox, '');
   setResetFieldsEnabled(false);
-  setOtpStatus('Nhập mã 6 số để xác thực và tiếp tục.', '');
+  setOtpStatus('Đã gửi mã, có thể mất vài giây. Nếu email tồn tại, mã sẽ đến hộp thư sau ít giây.', 'ready');
   otpError.textContent = '';
   otp.setInvalid(false);
   otp.clear();
@@ -213,8 +213,10 @@ startForm.addEventListener('submit', async (event) => {
   } catch (error) {
     if (error instanceof ApiError) {
       const fieldErrors = showFieldErrors(error.errors);
-      if (!fieldErrors) showAlert(alertBox, error.message);
-      if (error.status === 429) retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+      if (error.status === 429) {
+        retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+        showAlert(alertBox, `Bạn vừa yêu cầu gửi mã. Vui lòng chờ ${retryAfter} giây rồi thử lại.`);
+      } else if (!fieldErrors) showAlert(alertBox, error.message);
     } else {
       showAlert(alertBox, 'Không thể gửi yêu cầu lúc này. Vui lòng thử lại.');
     }
@@ -378,15 +380,17 @@ resendButton.addEventListener('click', async () => {
     otpExpired = false;
     otp.clear();
     otp.setInvalid(false);
-    setOtpStatus('Đã gửi mã mới. Nhập mã 6 số để xác thực.');
+    setOtpStatus('Đã gửi mã, có thể mất vài giây. Nhập mã 6 số để xác thực.', 'ready');
     startOtpTimers(data || {});
     otp.focus();
   } catch (error) {
     if (error instanceof ApiError) {
-      setOtpStatus(error.message, 'error');
       if (error.status === 429) {
-        startResendCountdown(error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS);
+        const retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+        setOtpStatus(`Bạn vừa yêu cầu gửi mã. Vui lòng chờ ${retryAfter} giây rồi thử lại.`, 'error');
+        startResendCountdown(retryAfter);
       } else {
+        setOtpStatus(error.message, 'error');
         resendButton.disabled = false;
       }
     } else {

@@ -84,8 +84,10 @@ form.addEventListener('submit', async (event) => {
     if (error instanceof ApiError) {
       const fieldErrors = showRegistrationErrors(error.errors);
       if (error.status === 409 && !fieldErrors) setFieldError(fieldOf(f.email), error.message);
-      if (!fieldErrors || error.status === 409) showAlert(alertBox, error.message);
-      if (error.status === 429) retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+      if (error.status === 429) {
+        retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+        showAlert(alertBox, `Bạn vừa yêu cầu gửi mã. Vui lòng chờ ${retryAfter} giây rồi thử lại.`);
+      } else if (!fieldErrors || error.status === 409) showAlert(alertBox, error.message);
     } else {
       showAlert(alertBox, 'Không thể đăng ký lúc này. Vui lòng thử lại.');
     }
@@ -99,6 +101,7 @@ form.addEventListener('submit', async (event) => {
 let otpTimer, resendTimer, verifying = false;
 const otp = mountOtp(qs('#otp'), { onComplete: verify });
 const otpErr = qs('#otp-err');
+const otpStatus = qs('#otp-status');
 
 function countdown(element, seconds, onEnd) {
   const end = Date.now() + seconds * 1000;
@@ -141,6 +144,7 @@ function goOtp(data) {
   stepInfo.hidden = true;
   stepOtp.hidden = false;
   qs('#otp-email').textContent = data.email_masked || maskEmail(f.email.value);
+  otpStatus.textContent = 'Đã gửi mã, có thể mất vài giây.';
   qsa('.steps span').forEach((step, index) => step.classList.toggle('done', index <= 1));
   qs('#step-label').textContent = 'Bước 2/2: Xác thực email';
   otpErr.textContent = '';
@@ -202,14 +206,17 @@ qs('#resend').addEventListener('click', async () => {
   try {
     const data = await api.post('/auth/otp/resend', { email: f.email.value.trim() });
     otpErr.textContent = '';
+    otpStatus.textContent = 'Đã gửi mã, có thể mất vài giây.';
     otp.clear();
     startTimers(data);
-    toast('Đã gửi lại mã OTP');
+    toast('Đã gửi mã, có thể mất vài giây.');
   } catch (error) {
     button.disabled = false;
     if (error instanceof ApiError) {
-      otpErr.textContent = error.message;
-      if (error.status === 429) retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+      if (error.status === 429) {
+        retryAfter = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+        otpErr.textContent = `Bạn vừa yêu cầu gửi mã. Vui lòng chờ ${retryAfter} giây rồi thử lại.`;
+      } else otpErr.textContent = error.message;
     } else {
       otpErr.textContent = 'Không thể gửi lại mã OTP. Vui lòng thử lại.';
     }
