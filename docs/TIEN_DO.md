@@ -1,6 +1,6 @@
 # Tiến độ dự án MON SMOKEE
 
-Cập nhật: 29/11/2026
+Cập nhật: 30/11/2026
 
 ## Đã hoàn thành
 
@@ -25,6 +25,7 @@ Cập nhật: 29/11/2026
 - Rà soát logout: `/api/auth/logout` và alias `/api/admin/auth/logout` idempotent; CSRF cần khi session còn dữ liệu, session thiếu/hết hạn/pending OTP vẫn được dọn và trả 200; DB cart Customer được giữ lại.
 - Bước 16B / UC04: `POST /api/checkout/preview` và `POST /api/orders`; tính giá/ship phía server, kiểm tra tồn và địa chỉ/lịch hẹn, lưu snapshot + lịch sử trạng thái trong transaction, chống gửi trùng 10 phút, xóa giỏ sau khi tạo đơn; chưa trừ kho.
 - Bước 17A / UC08: Admin xem danh sách/chi tiết/tổng quan đơn; xác nhận đơn khóa đơn/sản phẩm/lô, trừ FEFO và ghi phân bổ theo dòng đơn; hoàn tất chỉ sau xác nhận; hủy hoàn kho đúng lô; migration 009 thêm metadata xử lý và bảng liên kết đơn-lô. Script CLI tự hủy Click & Collect quá hạn có `--dry-run`; Task Scheduler chỉ được hướng dẫn, chưa tự đặt lịch.
+- Bước 16C / UC05: Customer xem danh sách/chi tiết đơn chỉ của mình và hủy khi còn `CHO_XU_LY`, chưa trừ kho; khóa đơn trong transaction, ghi lịch sử để tránh race với Admin xác nhận. Đánh giá chỉ cho sản phẩm trong đơn `THANH_CONG`, giới hạn một đánh giá/khách/sản phẩm và rate limit theo khách; public có thống kê sao, che tên, chỉ hiện đánh giá được bật. Admin lọc, ẩn/hiện hoặc xóa đánh giá; migration 010 cập nhật bảng `danh_gia`.
 
 ## Còn lại
 
@@ -32,6 +33,4 @@ Cập nhật: 29/11/2026
 - Tạo lệnh cài đặt CSDL một lần: database/install.php.
 - Cron quét giảm cận hạn.
 - Thống kê: doanh thu, đơn hàng, tồn kho và sản phẩm bán chạy.
-- Xem lịch sử đơn hàng và trạng thái cho Customer.
-- Đánh giá sản phẩm sau đơn hàng.
 - Quản lý khách hàng cho Admin.

@@ -235,8 +235,10 @@ CREATE TABLE danh_gia (
   don_hang_id INT UNSIGNED NOT NULL,
   so_sao TINYINT UNSIGNED NOT NULL CHECK (so_sao BETWEEN 1 AND 5),
   binh_luan VARCHAR(1000) NULL,
+  trang_thai_hien_thi TINYINT(1) NOT NULL DEFAULT 1 CHECK (trang_thai_hien_thi IN (0, 1)),
   ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_dg (user_id, san_pham_id, don_hang_id),
+  ngay_cap_nhat DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_danh_gia_user_product (user_id, san_pham_id),
   FOREIGN KEY (user_id) REFERENCES nguoi_dung(id),
   FOREIGN KEY (san_pham_id) REFERENCES san_pham(id),
   FOREIGN KEY (don_hang_id) REFERENCES don_hang(id)

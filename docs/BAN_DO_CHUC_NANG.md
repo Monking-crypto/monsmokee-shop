@@ -1,4 +1,28 @@
-# Bản đồ chức năng — UC08 Admin xử lý đơn
+# Bản đồ chức năng — UC05 Customer orders/reviews và UC08 Admin orders
+
+## UC05 — Đơn hàng Customer
+
+| Phương thức và đường dẫn | Middleware | Controller | Service | Bảng CSDL |
+|---|---|---|---|---|
+| `GET /api/orders` | `RoleMiddleware(Customer)` — [customer.php:139](../backend/routes/customer.php#L139) | `CustomerOrderController::index` — [CustomerOrderController.php:20](../backend/app/Controllers/Customer/CustomerOrderController.php#L20) | `CustomerOrderService::index` — [CustomerOrderService.php:29](../backend/app/Services/CustomerOrderService.php#L29) | `don_hang` |
+| `GET /api/orders/{id}` | `RoleMiddleware(Customer)` — [customer.php:140](../backend/routes/customer.php#L140) | `CustomerOrderController::show` — [CustomerOrderController.php:28](../backend/app/Controllers/Customer/CustomerOrderController.php#L28) | `CustomerOrderService::show` — [CustomerOrderService.php:89](../backend/app/Services/CustomerOrderService.php#L89) | `don_hang`, `chi_tiet_don_hang`, `lich_su_don_hang`, `nguoi_dung` |
+| `PATCH /api/orders/{id}/cancel` | `RoleMiddleware(Customer)` + CSRF — [customer.php:141](../backend/routes/customer.php#L141) | `CustomerOrderController::cancel` — [CustomerOrderController.php:39](../backend/app/Controllers/Customer/CustomerOrderController.php#L39) | `CustomerOrderService::cancel` — [CustomerOrderService.php:178](../backend/app/Services/CustomerOrderService.php#L178) | `don_hang`, `lich_su_don_hang` |
+
+## UC05 — Đánh giá sản phẩm và kiểm duyệt
+
+| Phương thức và đường dẫn | Middleware | Controller | Service | Bảng CSDL |
+|---|---|---|---|---|
+| `GET /api/products/{id}/reviews` | Công khai — [customer.php:146](../backend/routes/customer.php#L146) | `ReviewController::index` — [ReviewController.php:20](../backend/app/Controllers/Customer/ReviewController.php#L20) | `ReviewService::publicIndex` — [ReviewService.php:36](../backend/app/Services/ReviewService.php#L36) | `san_pham`, `danh_muc`, `danh_gia`, `nguoi_dung` |
+| `POST /api/products/{id}/reviews` | `RoleMiddleware(Customer)` + CSRF — [customer.php:148](../backend/routes/customer.php#L148) | `ReviewController::create` — [ReviewController.php:31](../backend/app/Controllers/Customer/ReviewController.php#L31) | `ReviewService::create` — [ReviewService.php:98](../backend/app/Services/ReviewService.php#L98) | `nguoi_dung`, `rate_limit`, `don_hang`, `chi_tiet_don_hang`, `danh_gia` |
+| `PUT /api/products/{id}/reviews/me` | `RoleMiddleware(Customer)` + CSRF — [customer.php:153](../backend/routes/customer.php#L153) | `ReviewController::updateMine` — [ReviewController.php:44](../backend/app/Controllers/Customer/ReviewController.php#L44) | `ReviewService::updateMine` — [ReviewService.php:150](../backend/app/Services/ReviewService.php#L150) | `danh_gia` |
+| `DELETE /api/products/{id}/reviews/me` | `RoleMiddleware(Customer)` + CSRF — [customer.php:158](../backend/routes/customer.php#L158) | `ReviewController::deleteMine` — [ReviewController.php:56](../backend/app/Controllers/Customer/ReviewController.php#L56) | `ReviewService::deleteMine` — [ReviewService.php:162](../backend/app/Services/ReviewService.php#L162) | `danh_gia` |
+| `GET /api/admin/reviews` | `AdminMiddleware` — [admin.php:254](../backend/routes/admin.php#L254) | `ReviewAdminController::index` — [ReviewAdminController.php:19](../backend/app/Controllers/Admin/ReviewAdminController.php#L19) | `ReviewService::adminIndex` — [ReviewService.php:174](../backend/app/Services/ReviewService.php#L174) | `danh_gia`, `san_pham`, `nguoi_dung`, `don_hang` |
+| `PATCH /api/admin/reviews/{id}/visibility` | `AdminMiddleware` + CSRF — [admin.php:259](../backend/routes/admin.php#L259) | `ReviewAdminController::setVisibility` — [ReviewAdminController.php:27](../backend/app/Controllers/Admin/ReviewAdminController.php#L27) | `ReviewService::setVisibility` — [ReviewService.php:245](../backend/app/Services/ReviewService.php#L245) | `danh_gia` |
+| `DELETE /api/admin/reviews/{id}` | `AdminMiddleware` + CSRF — [admin.php:264](../backend/routes/admin.php#L264) | `ReviewAdminController::delete` — [ReviewAdminController.php:38](../backend/app/Controllers/Admin/ReviewAdminController.php#L38) | `ReviewService::deleteAdmin` — [ReviewService.php:267](../backend/app/Services/ReviewService.php#L267) | `danh_gia` |
+
+`danh_gia` đã tồn tại trong schema trước bước này; [migration 010](../database/migrations/010_product_reviews.sql) thêm cờ hiển thị/thời điểm cập nhật và thay unique key bằng `(user_id, san_pham_id)`.
+
+## UC08 — Admin xử lý đơn
 
 ## Route, middleware, controller và service
 
@@ -17,7 +41,7 @@
 |---|---|---|
 | `php backend/scripts/auto_cancel_click_collect.php [--dry-run]` | [auto_cancel_click_collect.php:1](../backend/scripts/auto_cancel_click_collect.php) gọi `OrderAdminService::autoCancelOverdue` — [OrderAdminService.php:533](../backend/app/Services/OrderAdminService.php) | `business.php` (`click_collect.auto_cancel_hours`); các bảng `don_hang`, `don_hang_lo_hang`, `lo_hang`, `san_pham`, `lich_su_kho`, `lich_su_don_hang` |
 
-## Bảo mật và toàn vẹn kho
+## Bảo mật, quyền sở hữu và toàn vẹn dữ liệu
 
 | Biện pháp | Vị trí |
 |---|---|
@@ -27,4 +51,9 @@
 | Phân bổ theo FEFO, bỏ qua lô đã hết hạn; bảng liên kết dùng để hoàn chính xác khi hủy | [OrderAdminService.php:288](../backend/app/Services/OrderAdminService.php), [OrderAdminService.php:568](../backend/app/Services/OrderAdminService.php), [009_admin_order_processing.sql](../database/migrations/009_admin_order_processing.sql) |
 | API lỗi SQL trả thông báo chung, log chỉ ghi loại exception | [OrderAdminController.php:72](../backend/app/Controllers/Admin/OrderAdminController.php) |
 | Script tự hủy chỉ chạy CLI, hỗ trợ dry-run và không in chi tiết lỗi CSDL | [auto_cancel_click_collect.php](../backend/scripts/auto_cancel_click_collect.php) |
+| Route đơn Customer yêu cầu đúng vai trò; truy vấn danh sách/chi tiết/cancel đều gắn `user_id`, đơn khác trả cùng `ORDER_NOT_FOUND` | [customer.php:139](../backend/routes/customer.php#L139), [CustomerOrderService.php:29](../backend/app/Services/CustomerOrderService.php#L29), [CustomerOrderService.php:89](../backend/app/Services/CustomerOrderService.php#L89) |
+| Hủy Customer khóa dòng đơn `FOR UPDATE`, chỉ đổi `CHO_XU_LY` chưa trừ kho, ghi lịch sử cùng transaction | [CustomerOrderService.php:178](../backend/app/Services/CustomerOrderService.php#L178) |
+| Route ghi review Customer yêu cầu role + CSRF; review Admin yêu cầu AdminMiddleware + CSRF | [customer.php:148](../backend/routes/customer.php#L148), [admin.php:259](../backend/routes/admin.php#L259), [CsrfMiddleware.php](../backend/app/Middleware/CsrfMiddleware.php), [AdminMiddleware.php](../backend/app/Middleware/AdminMiddleware.php) |
+| Chỉ đơn `THANH_CONG` mới đủ điều kiện đánh giá; tạo review rate limit theo user; DB unique một review/user/sản phẩm | [ReviewService.php:98](../backend/app/Services/ReviewService.php#L98), [ReviewService.php:277](../backend/app/Services/ReviewService.php#L277), [010_product_reviews.sql](../database/migrations/010_product_reviews.sql) |
+| Public review chỉ lọc trạng thái hiển thị, chỉ trả tên che và thống kê review hiện; không chọn email/SĐT | [ReviewService.php:36](../backend/app/Services/ReviewService.php#L36), [ReviewService.php:472](../backend/app/Services/ReviewService.php#L472) |
 

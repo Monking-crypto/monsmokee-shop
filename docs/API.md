@@ -1439,3 +1439,61 @@ Lý do sau trim bắt buộc, tối đa 255 ký tự; thiếu/sai trả `422` v�
 ### Tự hủy Click & Collect
 
 `php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.
+
+## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C)
+
+Các API đơn hàng yêu cầu Customer đã đăng nhập; API ghi yêu cầu `X-CSRF-Token`. Khách chỉ truy cập đơn có `user_id` của chính phiên hiện hành.
+
+### `GET /api/orders`
+
+Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
+
+### `GET /api/orders/{id}`
+
+Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
+
+### `PATCH /api/orders/{id}/cancel`
+
+Body tùy chọn:
+
+```json
+{"ly_do": "Lý do kiểm thử"}
+```
+
+Chỉ đơn đang `CHO_XU_LY` và chưa trừ kho mới hủy được; lý do nếu gửi phải là chuỗi tối đa 255 ký tự sau khi loại thẻ HTML. Hủy ghi `DA_HUY` và lịch sử trong transaction, không thay đổi tồn kho. Khóa cùng dòng đơn bằng `SELECT ... FOR UPDATE` như luồng Admin 17A, vì vậy nếu Admin xác nhận trước thì request hủy nhận `409 ORDER_INVALID_TRANSITION`, kèm `trang_thai_hien_tai`; nếu khách hủy trước thì Admin không thể xác nhận đơn đã hủy. Lỗi trạng thái nhắc khách liên hệ cửa hàng, không hard-code hotline. Hủy lặp hoặc đơn đã xác nhận/hoàn tất trả `409`; đơn ngoài quyền sở hữu trả `404 ORDER_NOT_FOUND`.
+
+Không có API cho Customer tự đặt trạng thái khác. `401` chưa đăng nhập, `403` sai CSRF/vai trò, `422` lý do không hợp lệ.
+
+### `GET /api/products/{id}/reviews`
+
+Endpoint công khai cho sản phẩm đang hiển thị; phân trang bằng `page` và `per_page` (mặc định 10, tối đa 50). Chỉ lấy đánh giá đang hiển thị. `data.summary` có `diem_trung_binh` (null nếu chưa có), `tong_so` và `so_luong_theo_sao` cho đủ mức 1–5. Mỗi đánh giá chỉ có tên hiển thị đã che (ký tự đầu và `***`), số sao, nội dung, thời điểm; không trả email hoặc SĐT. Sản phẩm không tồn tại/đang ẩn trả `404 PRODUCT_NOT_FOUND`.
+
+`GET /api/products` và `GET /api/products/{id}` hiện không trả điểm đánh giá; dùng endpoint đánh giá riêng để không đổi response hiện có.
+
+### `POST /api/products/{id}/reviews`
+
+Yêu cầu Customer đăng nhập, CSRF và đã mua sản phẩm đó trong ít nhất một đơn `THANH_CONG`. Body:
+
+```json
+{"so_sao": 5, "binh_luan": "Đánh giá kiểm thử"}
+```
+
+`so_sao` là số nguyên 1–5; `binh_luan` tùy chọn, tối đa 1000 ký tự sau khi trim và bỏ thẻ HTML. Thành công trả `201`. Mỗi khách chỉ có một đánh giá cho mỗi sản phẩm, gắn với một đơn hoàn tất đủ điều kiện. Rate limit mặc định 5 lần tạo/15 phút theo khách, cấu hình tại `backend/config/business.php`.
+
+Lỗi: `401` chưa đăng nhập; `403 REVIEW_NOT_ALLOWED` chưa có đơn hoàn tất chứa sản phẩm; `403 CSRF_INVALID`; `409 REVIEW_ALREADY_EXISTS`; `422` sai sao/nội dung; `429 REVIEW_RATE_LIMITED`; `404 PRODUCT_NOT_FOUND`.
+
+### `PUT /api/products/{id}/reviews/me` và `DELETE /api/products/{id}/reviews/me`
+
+Chỉ sửa/xóa đánh giá của chính phiên Customer, đều cần CSRF. PUT nhận cùng body với POST và cập nhật số sao/nội dung; DELETE không cần body. Thành công `200`. Nếu khách chưa có đánh giá riêng cho sản phẩm (kể cả khi đánh giá thuộc khách khác) trả `404 REVIEW_NOT_FOUND`, không tiết lộ dữ liệu người khác. `422` body không hợp lệ; `401`/`403` theo phiên, vai trò và CSRF.
+
+### API Admin đánh giá
+
+Tất cả route yêu cầu Admin đã xác thực OTP; PATCH/DELETE còn yêu cầu CSRF.
+
+- `GET /api/admin/reviews`: phân trang, lọc tùy chọn bằng `san_pham_id`, `so_sao`, `trang_thai_hien_thi` (0/1). Trả đánh giá kèm thông tin cần cho kiểm duyệt.
+- `PATCH /api/admin/reviews/{id}/visibility`: body `{"trang_thai_hien_thi": 0}` để ẩn, `1` để hiện. Đánh giá ẩn không còn trong danh sách công khai và không được tính vào điểm trung bình/đếm sao.
+- `DELETE /api/admin/reviews/{id}`: xóa hẳn đánh giá.
+
+Mã lỗi chung Admin: `401` chưa đăng nhập, `403` sai vai trò/OTP hoặc CSRF, `404 REVIEW_NOT_FOUND`, `422` bộ lọc/trạng thái không hợp lệ.
+
+Migration `database/migrations/010_product_reviews.sql` bổ sung trạng thái hiển thị, thời điểm sửa và unique `(user_id, san_pham_id)` cho bảng đánh giá hiện có. Migration giữ dữ liệu hiện tại; nếu CSDL đã có nhiều đánh giá của cùng một khách cho cùng sản phẩm, cần xử lý trùng có kiểm soát trước khi thêm unique index. `database/schema.sql` đã đồng bộ cấu trúc mới.

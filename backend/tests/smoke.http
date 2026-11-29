@@ -29,6 +29,15 @@
 @orderExpectedTotal =
 @clickCollectAppointment =
 @orderIdempotencyKey =
+@customerOrderId =
+@customerOrderStatus =
+@reviewProductId =
+@reviewId =
+@reviewStars = 5
+@reviewComment = Kiem thu danh gia
+@reviewVisibility = 0
+@reviewStarFilter =
+@reviewVisibilityFilter =
 @adminOrderId =
 @adminOrderStatus =
 @adminOrderType =
@@ -89,6 +98,9 @@ GET http://localhost/monsmokee/backend/public/api/products/{{productId}}
 
 ### Public catalog: sản phẩm giảm CAN_HAN có hạn của lô gần nhất còn hàng
 GET http://localhost/monsmokee/backend/public/api/products/{{nearExpiryProductId}}
+
+### Public reviews: chỉ review đang hiển thị, tên đã che và có thống kê sao
+GET http://localhost/monsmokee/backend/public/api/products/{{reviewProductId}}/reviews?page=1&per_page=10
 
 ### Public catalog: kiểm thử giá ở Thứ Sáu (chỉ APP_ENV=development)
 GET http://localhost/monsmokee/backend/public/api/products/{{productId}}?now=2026-03-06
@@ -190,6 +202,59 @@ X-CSRF-Token: {{csrfForClickCollectOrder.response.body.data.csrf_token}}
   "phuong_thuc_thanh_toan": "COD",
   "lich_hen": "{{clickCollectAppointment}}"
 }
+
+### 16C Customer: danh sách đơn của chính mình (lọc trang_thai tùy chọn)
+GET http://localhost/monsmokee/backend/public/api/orders?page=1&per_page=20&trang_thai={{customerOrderStatus}}
+
+### 16C Customer: chi tiết đơn của chính mình
+GET http://localhost/monsmokee/backend/public/api/orders/{{customerOrderId}}
+
+### 16C Customer: hủy đơn còn CHO_XU_LY; lấy CSRF mới ngay trước PATCH
+# @name csrfCustomerOrderCancel
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+PATCH http://localhost/monsmokee/backend/public/api/orders/{{customerOrderId}}/cancel
+Content-Type: application/json
+X-CSRF-Token: {{csrfCustomerOrderCancel.response.body.data.csrf_token}}
+
+{"ly_do": "Kiểm thử hủy đơn"}
+
+### 16C Customer: gửi đánh giá sản phẩm đã mua trong đơn THÀNH CÔNG
+# @name csrfCustomerReviewCreate
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+POST http://localhost/monsmokee/backend/public/api/products/{{reviewProductId}}/reviews
+Content-Type: application/json
+X-CSRF-Token: {{csrfCustomerReviewCreate.response.body.data.csrf_token}}
+
+{
+  "so_sao": {{reviewStars}},
+  "binh_luan": "{{reviewComment}}"
+}
+
+### 16C Customer: sửa đánh giá của chính mình
+# @name csrfCustomerReviewUpdate
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+PUT http://localhost/monsmokee/backend/public/api/products/{{reviewProductId}}/reviews/me
+Content-Type: application/json
+X-CSRF-Token: {{csrfCustomerReviewUpdate.response.body.data.csrf_token}}
+
+{
+  "so_sao": {{reviewStars}},
+  "binh_luan": "{{reviewComment}}"
+}
+
+### 16C Customer: xóa đánh giá của chính mình
+# @name csrfCustomerReviewDelete
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+DELETE http://localhost/monsmokee/backend/public/api/products/{{reviewProductId}}/reviews/me
+X-CSRF-Token: {{csrfCustomerReviewDelete.response.body.data.csrf_token}}
 
 ### Báo phí ship tạm tính; tiền hàng VND sau giảm
 POST http://localhost/monsmokee/backend/public/api/shipping/quote
@@ -914,6 +979,28 @@ X-CSRF-Token: {{csrfOrderCancel.response.body.data.csrf_token}}
 {
   "ly_do": "{{orderCancelReason}}"
 }
+
+### 16C Admin: danh sách đánh giá, bộ lọc có thể để trống
+GET http://localhost/monsmokee/backend/public/api/admin/reviews?page=1&per_page=20&san_pham_id={{reviewProductId}}&so_sao={{reviewStarFilter}}&trang_thai_hien_thi={{reviewVisibilityFilter}}
+
+### 16C Admin: ẩn/hiện đánh giá
+# @name csrfReviewVisibility
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+PATCH http://localhost/monsmokee/backend/public/api/admin/reviews/{{reviewId}}/visibility
+Content-Type: application/json
+X-CSRF-Token: {{csrfReviewVisibility.response.body.data.csrf_token}}
+
+{"trang_thai_hien_thi": {{reviewVisibility}}}
+
+### 16C Admin: xóa đánh giá
+# @name csrfReviewAdminDelete
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+DELETE http://localhost/monsmokee/backend/public/api/admin/reviews/{{reviewId}}
+X-CSRF-Token: {{csrfReviewAdminDelete.response.body.data.csrf_token}}
 
 ### Dùng lại OTP sau khi pending bị xóa - 401
 # @prompt adminOtp Nhập OTP cũ để kiểm tra bị từ chối

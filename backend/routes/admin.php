@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /** @var Router $router */
 $adminDatabaseConfig = require dirname(__DIR__) . '/config/database.php';
+$adminAppConfig = require dirname(__DIR__) . '/config/app.php';
 $adminBusinessConfig = require dirname(__DIR__) . '/config/business.php';
 $adminMailConfig = require dirname(__DIR__) . '/config/mail.php';
 $adminDatabase = Database::connection($adminDatabaseConfig);
@@ -48,6 +49,13 @@ $promotionAdminController = new App\Controllers\Admin\PromotionAdminController(
 $deliveryAreaAdminController = new App\Controllers\Admin\DeliveryAreaAdminController($adminDatabase);
 $orderAdminController = new App\Controllers\Admin\OrderAdminController(
     new App\Services\OrderAdminService($adminDatabase, $adminBusinessConfig)
+);
+$reviewAdminController = new App\Controllers\Admin\ReviewAdminController(
+    new App\Services\ReviewService(
+        $adminDatabase,
+        $adminBusinessConfig,
+        new DateTimeZone($adminAppConfig['timezone'])
+    )
 );
 $requireVerifiedAdmin = static fn(Request $request): bool =>
     App\Middleware\AdminMiddleware::handle($request);
@@ -240,6 +248,21 @@ $router->patch(
 $router->patch(
     '/api/admin/orders/{id}/cancel',
     [$orderAdminController, 'cancel'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->get(
+    '/api/admin/reviews',
+    [$reviewAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/reviews/{id}/visibility',
+    [$reviewAdminController, 'setVisibility'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->delete(
+    '/api/admin/reviews/{id}',
+    [$reviewAdminController, 'delete'],
     [$requireVerifiedAdmin, $requireAdminCsrf]
 );
 $router->get(

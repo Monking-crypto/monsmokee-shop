@@ -73,6 +73,15 @@ $orderController = new App\Controllers\Customer\OrderController(
     $checkoutService,
     new DateTimeZone($appConfig['timezone'])
 );
+$customerOrderController = new App\Controllers\Customer\CustomerOrderController(
+    new App\Services\CustomerOrderService($database, $businessConfig)
+);
+$reviewService = new App\Services\ReviewService(
+    $database,
+    $businessConfig,
+    new DateTimeZone($appConfig['timezone'])
+);
+$reviewController = new App\Controllers\Customer\ReviewController($reviewService);
 $profileController = new App\Controllers\Customer\ProfileController(
     new App\Services\ProfileService($database),
     new App\Services\PasswordChangeService($database, $businessConfig)
@@ -125,6 +134,29 @@ $router->post(
 $router->post(
     '/api/orders',
     [$orderController, 'create'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->get('/api/orders', [$customerOrderController, 'index'], [$requireCustomer]);
+$router->get('/api/orders/{id}', [$customerOrderController, 'show'], [$requireCustomer]);
+$router->patch(
+    '/api/orders/{id}/cancel',
+    [$customerOrderController, 'cancel'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->get('/api/products/{id}/reviews', [$reviewController, 'index']);
+$router->post(
+    '/api/products/{id}/reviews',
+    [$reviewController, 'create'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->put(
+    '/api/products/{id}/reviews/me',
+    [$reviewController, 'updateMine'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->delete(
+    '/api/products/{id}/reviews/me',
+    [$reviewController, 'deleteMine'],
     [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
 );
 $router->get('/api/store-info', [$locationController, 'storeInfo']);
