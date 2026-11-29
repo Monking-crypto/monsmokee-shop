@@ -20,7 +20,8 @@ CREATE TABLE nguoi_dung (
   trang_thai TINYINT(1) NOT NULL DEFAULT 1,
   ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ngay_cap_nhat DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (vai_tro_id) REFERENCES vai_tro(id)
+  FOREIGN KEY (vai_tro_id) REFERENCES vai_tro(id),
+  INDEX idx_user_role_status_created (vai_tro_id, trang_thai, ngay_tao)
 ) ENGINE=InnoDB;
 
 CREATE TABLE otp_xac_thuc (
@@ -184,7 +185,9 @@ CREATE TABLE don_hang (
   FOREIGN KEY (nguoi_xu_ly_id) REFERENCES nguoi_dung(id) ON DELETE SET NULL,
   INDEX idx_dh_user (user_id, ngay_tao),
   INDEX idx_dh_cron (phuong_thuc_nhan, trang_thai, gio_hen_lay),
-  INDEX idx_dh_tt (trang_thai, ngay_tao)
+  INDEX idx_dh_tt (trang_thai, ngay_tao),
+  INDEX idx_dh_status_completed_at (trang_thai, ngay_hoan_thanh),
+  INDEX idx_dh_created_at_status (ngay_tao, trang_thai)
 ) ENGINE=InnoDB;
 
 CREATE TABLE lich_su_don_hang (
@@ -225,7 +228,8 @@ CREATE TABLE chi_tiet_don_hang (
   gia_chot DECIMAL(12,0) NOT NULL,
   thanh_tien DECIMAL(12,0) NULL,
   FOREIGN KEY (don_hang_id) REFERENCES don_hang(id) ON DELETE CASCADE,
-  FOREIGN KEY (san_pham_id) REFERENCES san_pham(id)
+  FOREIGN KEY (san_pham_id) REFERENCES san_pham(id),
+  INDEX idx_ctdh_order_product (don_hang_id, san_pham_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE danh_gia (

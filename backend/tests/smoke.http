@@ -44,6 +44,11 @@
 @adminOrderFromDate =
 @adminOrderToDate =
 @adminOrderSearch =
+@statisticsFrom =
+@statisticsTo =
+@statisticsGroup = day
+@statisticsTopLimit = 10
+@statisticsTopSort = quantity
 @orderCancelReason = Kiểm thử hủy đơn
 @nearExpiryProductId =
 @searchTerm = sua
@@ -827,6 +832,24 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
     }
   ]
 }
+
+### Admin Dashboard — tổng quan (cần session Admin đã xác thực OTP; GET không cần CSRF)
+GET http://localhost/monsmokee/backend/public/api/admin/dashboard
+
+### Admin thống kê doanh thu — điền ngày YYYY-MM-DD hoặc bỏ from/to để dùng mặc định 30 ngày
+GET http://localhost/monsmokee/backend/public/api/admin/statistics/revenue?from={{statisticsFrom}}&to={{statisticsTo}}&group={{statisticsGroup}}
+
+### Admin top sản phẩm — sort=quantity hoặc revenue, limit 1..50
+GET http://localhost/monsmokee/backend/public/api/admin/statistics/top-products?from={{statisticsFrom}}&to={{statisticsTo}}&limit={{statisticsTopLimit}}&sort={{statisticsTopSort}}
+
+### Admin phân bổ đơn hàng theo ngày tạo
+GET http://localhost/monsmokee/backend/public/api/admin/statistics/orders?from={{statisticsFrom}}&to={{statisticsTo}}
+
+### Admin thống kê tồn kho hiện tại
+GET http://localhost/monsmokee/backend/public/api/admin/statistics/inventory
+
+### Admin khách mới và top chi tiêu theo ngày hoàn tất
+GET http://localhost/monsmokee/backend/public/api/admin/statistics/customers?from={{statisticsFrom}}&to={{statisticsTo}}
 
 ### Không xóa sản phẩm đã có lô nhập/lịch sử - trả 409 PRODUCT_HAS_HISTORY
 # @name csrfBeforeHistoricalProductDelete

@@ -26,11 +26,11 @@ Cập nhật: 30/11/2026
 - Bước 16B / UC04: `POST /api/checkout/preview` và `POST /api/orders`; tính giá/ship phía server, kiểm tra tồn và địa chỉ/lịch hẹn, lưu snapshot + lịch sử trạng thái trong transaction, chống gửi trùng 10 phút, xóa giỏ sau khi tạo đơn; chưa trừ kho.
 - Bước 17A / UC08: Admin xem danh sách/chi tiết/tổng quan đơn; xác nhận đơn khóa đơn/sản phẩm/lô, trừ FEFO và ghi phân bổ theo dòng đơn; hoàn tất chỉ sau xác nhận; hủy hoàn kho đúng lô; migration 009 thêm metadata xử lý và bảng liên kết đơn-lô. Script CLI tự hủy Click & Collect quá hạn có `--dry-run`; Task Scheduler chỉ được hướng dẫn, chưa tự đặt lịch.
 - Bước 16C / UC05: Customer xem danh sách/chi tiết đơn chỉ của mình và hủy khi còn `CHO_XU_LY`, chưa trừ kho; khóa đơn trong transaction, ghi lịch sử để tránh race với Admin xác nhận. Đánh giá chỉ cho sản phẩm trong đơn `THANH_CONG`, giới hạn một đánh giá/khách/sản phẩm và rate limit theo khách; public có thống kê sao, che tên, chỉ hiện đánh giá được bật. Admin lọc, ẩn/hiện hoặc xóa đánh giá; migration 010 cập nhật bảng `danh_gia`.
+- Bước 19 / UC11: Dashboard và 5 API thống kê Admin chỉ đọc, yêu cầu Admin hoàn tất OTP. Doanh thu chỉ tính `THANH_CONG` theo `ngay_hoan_thanh` giờ Việt Nam, tách tiền hàng/tổng thanh toán; chuỗi ngày/tháng điền 0, lọc ngày tối đa 366 ngày. Dashboard gồm KPI, 5 đơn mới nhất, top sản phẩm, cảnh báo tồn và hạn; migration 011 bổ sung index tra cứu thống kê và chạy lặp an toàn.
 
 ## Còn lại
 
 - Rà soát bảo mật toàn bộ API và bộ lọc truy cập.
 - Tạo lệnh cài đặt CSDL một lần: database/install.php.
 - Cron quét giảm cận hạn.
-- Thống kê: doanh thu, đơn hàng, tồn kho và sản phẩm bán chạy.
 - Quản lý khách hàng cho Admin.

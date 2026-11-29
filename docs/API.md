@@ -1497,3 +1497,138 @@ Tất cả route yêu cầu Admin đã xác thực OTP; PATCH/DELETE còn yêu c
 Mã lỗi chung Admin: `401` chưa đăng nhập, `403` sai vai trò/OTP hoặc CSRF, `404 REVIEW_NOT_FOUND`, `422` bộ lọc/trạng thái không hợp lệ.
 
 Migration `database/migrations/010_product_reviews.sql` bổ sung trạng thái hiển thị, thời điểm sửa và unique `(user_id, san_pham_id)` cho bảng đánh giá hiện có. Migration giữ dữ liệu hiện tại; nếu CSDL đã có nhiều đánh giá của cùng một khách cho cùng sản phẩm, cần xử lý trùng có kiểm soát trước khi thêm unique index. `database/schema.sql` đã đồng bộ cấu trúc mới.
+
+## 30. Dashboard và thống kê Admin (UC11)
+
+Tất cả endpoint trong mục này chỉ đọc dữ liệu và yêu cầu Admin đã đăng nhập, xác thực OTP đầy đủ (`AdminMiddleware`). Vì không có thao tác ghi, các GET không yêu cầu CSRF. Response dùng envelope chung; lỗi truy vấn chỉ trả thông báo chung, không trả SQL hoặc stack trace.
+
+### Quy ước thời gian và doanh thu
+
+- Múi giờ là `Asia/Ho_Chi_Minh` (`+07:00`); khoảng ngày tính cả `from` và `to`, truy vấn theo khoảng nửa mở từ 00:00 ngày `from` đến 00:00 ngày sau `to`.
+- Doanh thu chỉ cộng đơn `THANH_CONG`, theo `ngay_hoan_thanh`; đơn bị hủy, đang xử lý hoặc chưa hoàn tất không được tính.
+- `tien_hang` là tiền hàng sau giảm giá (`don_hang.tong_tien_hang`); `tong_thanh_toan` là tiền hàng sau giảm cộng phí vận chuyển (`don_hang.tong_thanh_toan`). Trường `doanh_thu` dùng cho biểu đồ tương thích giao diện hiện tại và bằng `tong_thanh_toan`.
+- `from` và `to` nếu có phải là ngày thực theo `YYYY-MM-DD`; khoảng tối đa 366 ngày, `from` không lớn hơn `to`. Nếu cả hai bỏ trống, mặc định 30 ngày gần nhất tính cả hôm nay. Nếu chỉ thiếu `from`, ngày bắt đầu là 29 ngày trước `to`; nếu chỉ thiếu `to`, dùng hôm nay. Sai định dạng, ngày không hợp lệ, khoảng đảo hoặc quá dài trả `422`, `errors` có lỗi theo từng trường.
+
+### `GET /api/admin/dashboard`
+
+Trả số liệu tổng quan trong một lần gọi. `data.kpi` có doanh thu và số đơn hoàn tất hôm nay/tháng này; số đơn theo trạng thái; khách mới hôm nay/tháng này và khách đang hoạt động; sản phẩm đang bán/sắp hết; số lô sắp hết hạn trong số ngày cấu hình (mặc định 10) và số lô hết hạn còn tồn. Trường `doanh_thu_hom_nay`/`doanh_thu_thang` tương thích giao diện hiện tại, còn các đối tượng `*_chi_tiet` tách `tien_hang`, `tong_thanh_toan` và `doanh_thu`.
+
+Các mảng `doanh_thu_7_ngay` và `doanh_thu_30_ngay` điền đủ ngày, kể cả ngày không có đơn. `top_ban_chay` là 5 sản phẩm theo số lượng trong 30 ngày gần nhất, chỉ tính đơn hoàn tất. `don_hang_moi` có tối đa 5 đơn mới nhất, tương thích field của dashboard hiện có. `canh_bao_kho.sap_het` và `canh_bao_kho.can_han` giới hạn 50 dòng; sản phẩm cận hạn được gộp theo sản phẩm và dùng hạn gần nhất. `khuyen_mai` có `ten` và `dang_chay`.
+
+Các mảng doanh thu trong ví dụ dưới đây được rút gọn; response thực tế luôn có đủ 7 và 30 ngày tương ứng.
+
+```json
+{
+  "success": true,
+  "message": "Tổng quan Dashboard",
+  "data": {
+    "kpi": {
+      "doanh_thu_hom_nay": 170000,
+      "doanh_thu_thang": 820000,
+      "doanh_thu_hom_nay_chi_tiet": {
+        "tien_hang": 150000,
+        "tong_thanh_toan": 170000,
+        "doanh_thu": 170000
+      },
+      "doanh_thu_thang_chi_tiet": {
+        "tien_hang": 760000,
+        "tong_thanh_toan": 820000,
+        "doanh_thu": 820000
+      },
+      "don_thanh_cong_hom_nay": 3,
+      "don_thanh_cong_thang": 12,
+      "so_don_theo_trang_thai": {
+        "CHO_XU_LY": 2,
+        "DANG_GIAO": 1,
+        "CHO_LAY_HANG": 1,
+        "THANH_CONG": 12,
+        "DA_HUY": 1
+      },
+      "don_cho_xu_ly": 2,
+      "don_cho_lay_hang": 1,
+      "khach_moi_hom_nay": 2,
+      "khach_moi_thang": 8,
+      "tong_khach_dang_hoat_dong": 40,
+      "san_pham_dang_ban": 60,
+      "san_pham_sap_het": 4,
+      "san_pham_can_han": 2,
+      "lo_sap_het_han_trong_10_ngay": 3,
+      "lo_da_het_han_con_ton": 1
+    },
+    "doanh_thu_7_ngay": [
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ],
+    "doanh_thu_30_ngay": [
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ],
+    "top_ban_chay": [
+      {"san_pham_id": 1, "ten_san_pham": "Sản phẩm kiểm thử", "so_luong_ban": 5, "luot_ban": 5, "doanh_thu": 150000}
+    ],
+    "don_hang_moi": [
+      {
+        "id": 101,
+        "ma_don_hang": "MS20261130ABC123",
+        "khach_hang": {"ho_ten": "Khách kiểm thử"},
+        "hinh_thuc_nhan": "giao_hang",
+        "tong": 170000,
+        "trang_thai": "thanh_cong",
+        "created_at": "2026-11-30 10:00:00"
+      }
+    ],
+    "canh_bao_kho": {"sap_het": [], "can_han": []},
+    "khuyen_mai": {"ten": null, "dang_chay": false}
+  },
+  "errors": null
+}
+```
+
+### `GET /api/admin/statistics/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|month`
+
+`group` mặc định `day`. Trả `data.series`; mỗi phần tử theo ngày có `ngay`, theo tháng có `thang` (`YYYY-MM`), và cả hai loại đều có `tien_hang`, `tong_thanh_toan`, `doanh_thu`. Các ngày/tháng không có đơn vẫn xuất hiện với giá trị 0.
+
+```json
+{
+  "success": true,
+  "message": "Thống kê doanh thu",
+  "data": {
+    "from": "2026-11-29",
+    "to": "2026-11-30",
+    "group": "day",
+    "series": [
+      {"ngay": "2026-11-29", "tien_hang": 0, "tong_thanh_toan": 0, "doanh_thu": 0},
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ]
+  },
+  "errors": null
+}
+```
+
+### `GET /api/admin/statistics/top-products?from&to&limit&sort`
+
+`limit` mặc định 10, từ 1 đến 50; `sort` mặc định `quantity`, nhận `quantity` hoặc `revenue`. Chỉ đơn `THANH_CONG`, theo ngày hoàn tất. `data.products` gồm `san_pham_id`, `ten_san_pham`, `so_luong_ban`, `doanh_thu`; `doanh_thu` là tổng tiền dòng hàng theo snapshot sau khuyến mãi.
+
+### `GET /api/admin/statistics/orders?from&to`
+
+Thống kê đơn theo ngày tạo trong khoảng, trả tổng số đơn, `don_theo_trang_thai`, `don_theo_hinh_thuc_nhan`, `don_theo_phuong_thuc_thanh_toan`, số đơn hủy và `ty_le_huy_phan_tram`. Tỷ lệ hủy = đơn `DA_HUY` / tổng đơn trong khoảng × 100; nếu không có đơn, tỷ lệ là số 0.
+
+### `GET /api/admin/statistics/inventory`
+
+Không có tham số. `data.so_san_pham_theo_muc` gồm `tong_san_pham`, `het_hang`, `sap_het`, `du_hang`; mức sắp hết lấy từ `muc_ton_toi_thieu` của sản phẩm, được tạo mặc định từ `stock.low_stock_threshold_default` trong `backend/config/business.php`. `gia_tri_ton_kho_theo_gia_nhap` tính số lượng còn trong lô nhân giá nhập của phiếu hợp lệ; lô không có giá nhập được tính riêng trong `so_lo_chua_co_gia_nhap`. Danh sách sản phẩm sắp hết, lô sắp hết hạn và lô hết hạn còn tồn tối đa 50 dòng mỗi loại. Hạn sắp hết mặc định 10 ngày theo cấu hình khuyến mãi cận hạn.
+
+### `GET /api/admin/statistics/customers?from&to`
+
+Trả `khach_moi_theo_ngay` liên tục theo ngày và `top_khach_chi_tieu` tối đa 10 khách. Chi tiêu chỉ tính đơn `THANH_CONG` theo ngày hoàn tất trong khoảng; thông tin gồm họ tên, SĐT, số đơn, tổng chi và thời điểm mua gần nhất. SĐT đầy đủ chỉ được trả trong API Admin, phù hợp trang quản lý khách hàng hiện tại; không trả email, mật khẩu hoặc hash.
+
+**Lỗi chung:** `401` chưa đăng nhập; `403` sai vai trò hoặc Admin chưa xác thực OTP; `422` tham số không hợp lệ, ví dụ:
+
+```json
+{
+  "success": false,
+  "message": "Tham số thống kê không hợp lệ",
+  "data": null,
+  "errors": {
+    "from": "from phải theo định dạng YYYY-MM-DD",
+    "to": "Khoảng ngày không được vượt quá 366 ngày"
+  }
+}
+```

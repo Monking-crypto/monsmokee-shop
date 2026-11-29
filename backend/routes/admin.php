@@ -57,6 +57,13 @@ $reviewAdminController = new App\Controllers\Admin\ReviewAdminController(
         new DateTimeZone($adminAppConfig['timezone'])
     )
 );
+$adminStatisticsService = new App\Services\AdminStatisticsService(
+    $adminDatabase,
+    $adminBusinessConfig,
+    new DateTimeZone($adminAppConfig['timezone'])
+);
+$dashboardController = new App\Controllers\Admin\DashboardController($adminStatisticsService);
+$statisticsController = new App\Controllers\Admin\StatisticsController($adminStatisticsService);
 $requireVerifiedAdmin = static fn(Request $request): bool =>
     App\Middleware\AdminMiddleware::handle($request);
 $requireAdminCsrf = static fn(Request $request): bool =>
@@ -223,6 +230,36 @@ $router->post(
 $router->get(
     '/api/admin/orders',
     [$orderAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/dashboard',
+    [$dashboardController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/revenue',
+    [$statisticsController, 'revenue'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/top-products',
+    [$statisticsController, 'topProducts'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/orders',
+    [$statisticsController, 'orders'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/inventory',
+    [$statisticsController, 'inventory'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/customers',
+    [$statisticsController, 'customers'],
     [$requireVerifiedAdmin]
 );
 $router->get(
