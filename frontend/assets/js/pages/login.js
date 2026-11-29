@@ -1,6 +1,7 @@
 // login.js - trang đăng nhập
 import { CONFIG } from '../core/config.js';
 import { api, ApiError } from '../core/api.js';
+import { consumeLogoutNotice } from '../core/auth.js';
 import { rules } from '../core/validators.js';
 import { setFieldError, attachPasswordToggle, safeRedirect, showAlert, lockButtonForRetry } from '../core/form.js';
 import { setBusy, toast, qs } from '../core/ui.js';
@@ -10,6 +11,7 @@ const form = qs('#login-form'), alertBox = qs('#login-alert');
 const phone = qs('#phone'), pass = qs('#password');
 const otpStep = qs('#login-otp-step');
 const searchParams = new URLSearchParams(location.search);
+const loggedOut = searchParams.get('logged_out') === '1';
 const requestedRedirect = safeRedirect(searchParams.get('redirect') || searchParams.get('redirect_to'));
 const redirectPath = requestedRedirect.split('?')[0];
 const redirect = requestedRedirect.startsWith('/')
@@ -26,6 +28,10 @@ if (new URLSearchParams(location.search).get('auth_required') === '1') {
     : 'Vui lòng đăng nhập để tiếp tục.');
 } else if (redirect !== 'index.html') {
   showAlert(alertBox, 'Vui lòng đăng nhập để tiếp tục.');
+}
+const logoutNotice = consumeLogoutNotice();
+if (logoutNotice || loggedOut) {
+  showAlert(alertBox, logoutNotice || 'Bạn đã đăng xuất khỏi thiết bị này.');
 }
 
 function isAdmin(user) {
@@ -141,6 +147,7 @@ function showOtpStep(data) {
   pass.value = '';
   const emails = Array.isArray(data.emails_masked) ? data.emails_masked.filter(Boolean) : [];
   qs('#login-otp-email').textContent = emails.join(', ') || data.email_masked || '';
+  qs('#login-otp-status').textContent = 'Đã gửi mã, có thể mất vài giây.';
   qs('#login-otp-error').textContent = '';
   otp.setInvalid(false);
   otp.clear();
@@ -154,6 +161,7 @@ function showLoginStep(message = '') {
   otpStep.hidden = true;
   form.hidden = false;
   pass.value = '';
+  qs('#login-otp-status').textContent = '';
   otp.setDisabled(false);
   phone.focus();
   qs('#login-otp-error').textContent = '';
@@ -220,7 +228,10 @@ form.addEventListener('submit', async (e) => {
         }
       });
       if (!shownFieldError || error.status !== 422) {
-        showAlert(alertBox, error.message);
+        const message = error.status === 429
+          ? `${error.message} Vui lòng chờ ${error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS} giây rồi thử lại.`
+          : error.message;
+        showAlert(alertBox, message);
       }
       if (error.status === 429) retryAfter = error.retryAfterSeconds || 60;
     } else {
@@ -303,17 +314,20 @@ qs('#login-otp-resend').addEventListener('click', async (event) => {
     }
     const emails = Array.isArray(data.emails_masked) ? data.emails_masked.filter(Boolean) : [];
     qs('#login-otp-email').textContent = emails.join(', ') || data.email_masked || '';
+    qs('#login-otp-status').textContent = 'Đã gửi mã, có thể mất vài giây.';
     qs('#login-otp-error').textContent = '';
     otp.clear();
     startTimers(data);
   } catch (error) {
     if (error instanceof ApiError) {
-      qs('#login-otp-error').textContent = error.message;
       if (error.status === 401 || attemptsExhausted(error)) {
         showLoginStep(error.message);
       } else if (error.status === 429) {
-        lockButtonForRetry(button, error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS, 'Gửi lại');
+        const wait = error.retryAfterSeconds || CONFIG.OTP_RESEND_SECONDS;
+        qs('#login-otp-error').textContent = `Bạn vừa yêu cầu gửi mã. Vui lòng chờ ${wait} giây rồi thử lại.`;
+        lockButtonForRetry(button, wait, 'Gửi lại');
       } else {
+        qs('#login-otp-error').textContent = error.message;
         button.disabled = false;
       }
     } else {
@@ -324,6 +338,6 @@ qs('#login-otp-resend').addEventListener('click', async (event) => {
 });
 
 qs('#login-otp-back').addEventListener('click', () => showLoginStep(''));
-void redirectIfAuthenticated();
+if (!loggedOut) void redirectIfAuthenticated();
 
 window.addEventListener('pagehide', stopTimers, { once: true });

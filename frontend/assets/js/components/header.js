@@ -1,6 +1,7 @@
 // header.js - topbar + header sticky + thanh danh mục. Dùng: mountHeader(document.getElementById('site-header'))
 import { CONFIG } from '../core/config.js';
 import { api, ApiError } from '../core/api.js';
+import { logout } from '../core/auth.js';
 import { getCart } from '../core/cart.js';
 import { getProducts } from '../core/catalog.js';
 import { escapeHtml, debounce, toast } from '../core/ui.js';
@@ -97,14 +98,9 @@ async function renderAuth(el) {
   const btn = el.querySelector('.hdr-link'), pnl = el.querySelector('.user-menu__panel');
   btn.addEventListener('click', () => { pnl.hidden = !pnl.hidden; btn.setAttribute('aria-expanded', String(!pnl.hidden)); });
   document.addEventListener('click', (e) => { if (!e.target.closest('.user-menu')) pnl.hidden = true; });
-  el.querySelector('[data-logout]').addEventListener('click', async () => {
-    try {
-      await api.post('/auth/logout');
-      toast('Đã đăng xuất');
-      setTimeout(() => location.assign('index.html'), 500);
-    } catch (error) {
-      toast(error instanceof ApiError ? error.message : 'Không thể đăng xuất. Vui lòng thử lại.', 'error');
-    }
+  el.querySelector('[data-logout]').addEventListener('click', async (event) => {
+    event.currentTarget.disabled = true;
+    await logout('/auth/logout', 'dang-nhap.html');
   });
 }
 

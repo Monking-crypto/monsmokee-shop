@@ -2,6 +2,7 @@
 import './admin-shell.js';
 import { requireAdmin } from '../core/guard.js';
 import { api } from '../core/api.js';
+import { logout } from '../core/auth.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
 
 const shell = window.MSAdminShell;
@@ -14,14 +15,7 @@ if (adminUser) {
   const logoutButton = qs('#admin-logout');
   logoutButton?.addEventListener('click', async () => {
     setBusy(logoutButton, true);
-    try {
-      await api.post('/admin/auth/logout');
-      toast('Đã đăng xuất');
-      location.replace('../dang-nhap.html');
-    } catch (error) {
-      setBusy(logoutButton, false);
-      toast(error?.message || 'Không thể đăng xuất. Vui lòng thử lại.', 'error');
-    }
+    await logout('/admin/auth/logout', '../dang-nhap.html');
   });
 
   if (typeof adminUser === 'object' && adminUser.ho_ten) {
