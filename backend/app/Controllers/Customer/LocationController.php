@@ -82,6 +82,14 @@ final class LocationController
             'hotline' => $store['phone'],
             'gio_mo_cua' => $store['open_time'],
             'gio_dong_cua' => $store['close_time'],
+            'ngay_hoat_dong' => $store['open_days'],
+            'khung_gio_nhan_click_collect' => array_map(
+                static fn(array $window): array => [
+                    'gio_bat_dau' => $window['open'],
+                    'gio_ket_thuc' => $window['close'],
+                ],
+                $store['click_collect_windows']
+            ),
         ]);
     }
 

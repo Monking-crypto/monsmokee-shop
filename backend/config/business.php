@@ -1,15 +1,22 @@
 <?php
 declare(strict_types=1);
 
+$storeHotline = Env::get('STORE_HOTLINE', null);
+
 return [
   'store' => [
     'name' => 'MON SMOKEE',
-    'address' => '(cập nhật) Đồng Hới, Quảng Bình',
-    'phone' => '(cập nhật)',
+    'address' => '423 Quang Trung, Phường Phú Hải, TP. Đồng Hới',
+    'phone' => \App\Services\StoreHotline::normalize($storeHotline),
     'lat' => null,
     'lng' => null,
     'open_time' => '07:00',
     'close_time' => '21:30',
+    'open_days' => 'Thứ 2 đến Chủ nhật',
+    'click_collect_windows' => [
+      ['open' => '07:00', 'close' => '12:00'],
+      ['open' => '13:00', 'close' => '21:30'],
+    ],
   ],
   'otp' => [
     'length' => 6,

@@ -1100,8 +1100,8 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
         "id": 1,
         "tinh": "Quảng Bình",
         "quan_huyen": "TP. Đồng Hới",
-        "phuong_xa": "Phường Bắc Lý",
-        "khoang_cach_km": 4.5
+        "phuong_xa": "Phường Phú Hải",
+        "khoang_cach_km": 0.0
       }
     ]
   },
@@ -1130,7 +1130,7 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
     "ly_do": "Phí vận chuyển tạm tính theo khu vực",
     "cho_phep_cod": true,
     "ly_do_khong_cod": null,
-    "khoang_cach_km": 4.5,
+    "khoang_cach_km": 4.8,
     "giao_duoc": true
   },
   "errors": null
@@ -1139,11 +1139,13 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
 
 Các ngưỡng được đọc từ `backend/config/business.php`: miễn phí nếu tiền hàng sau giảm đạt `free_ship_min_order` hoặc khoảng cách không vượt `free_ship_max_km`; ngoài hai điều kiện đó, phí chuẩn `fee_default` áp dụng từ `delivery_min_order` trở lên trong bán kính `max_service_km`. Đơn dưới ngưỡng giao tối thiểu và ở ngoài bán kính miễn phí chỉ hỗ trợ Click & Collect. Ngoài bán kính phục vụ hoặc khu vực tắt thì `giao_duoc=false`. COD chỉ được bật khi đạt `cod_min_order` và khu vực thuộc `service_area`; trường hợp khác trả lý do và gợi ý Click & Collect. Phí trả về chỉ là tạm tính, Admin chốt phí thực tế ở bước đơn hàng.
 
+Theo cấu hình hiện tại, khoảng cách đúng `2.5 km` được miễn phí; tại `2.6 km`, đơn từ `50.000` đến dưới `150.000 VND` chịu phí `15.000 VND`; từ `150.000 VND` được miễn phí trong toàn vùng phục vụ. `6.0 km` vẫn trong vùng, còn `6.1 km` và khu vực `ho_tro=0` không giao được bất kể giá trị đơn.
+
 **Lỗi:** `403` CSRF không hợp lệ; `422` ID khu vực hoặc tiền hàng không hợp lệ; `500` lỗi hệ thống.
 
 ### `GET /api/store-info`
 
-Trả `ten_cua_hang`, `dia_chi`, `hotline`, `gio_mo_cua` và `gio_dong_cua` từ cấu hình `store` trong `backend/config/business.php`. Response thành công là `200`; lỗi hệ thống là `500`.
+Trả tên, địa chỉ, hotline, giờ mở cửa và ngày hoạt động từ cấu hình `store` trong `backend/config/business.php`. Hotline được đọc từ biến môi trường tùy chọn `STORE_HOTLINE` qua lớp `Env`; server chỉ giữ chữ số và dấu `+`, chấp nhận 8–15 chữ số với dấu cộng tùy chọn ở đầu. Biến thiếu hoặc không hợp lệ trả `hotline: null`. `khung_gio_nhan_click_collect` liệt kê các khoảng giờ nhận hàng; hiện cửa hàng nhận từ 07:00–12:00 và 13:00–21:30 mỗi ngày từ Thứ 2 đến Chủ nhật. Response thành công là `200`; lỗi hệ thống là `500`.
 
 ```json
 {
@@ -1151,14 +1153,21 @@ Trả `ten_cua_hang`, `dia_chi`, `hotline`, `gio_mo_cua` và `gio_dong_cua` từ
   "message": "Thông tin cửa hàng",
   "data": {
     "ten_cua_hang": "MON SMOKEE",
-    "dia_chi": "(cập nhật) Đồng Hới, Quảng Bình",
-    "hotline": "(cập nhật)",
+    "dia_chi": "423 Quang Trung, Phường Phú Hải, TP. Đồng Hới",
+    "hotline": null,
     "gio_mo_cua": "07:00",
-    "gio_dong_cua": "21:30"
+    "gio_dong_cua": "21:30",
+    "ngay_hoat_dong": "Thứ 2 đến Chủ nhật",
+    "khung_gio_nhan_click_collect": [
+      {"gio_bat_dau": "07:00", "gio_ket_thuc": "12:00"},
+      {"gio_bat_dau": "13:00", "gio_ket_thuc": "21:30"}
+    ]
   },
   "errors": null
 }
 ```
+
+Đặt hotline tại `STORE_HOTLINE` trong `backend/.env` của môi trường triển khai; không ghi giá trị hotline vào mã nguồn, tài liệu, test hoặc `smoke.http`.
 
 ## 26. Admin quản lý khu vực giao hàng
 
@@ -1178,8 +1187,8 @@ Trả `200` và tất cả khu vực, gồm khu vực đang tắt:
         "id": 1,
         "tinh": "Quảng Bình",
         "quan_huyen": "TP. Đồng Hới",
-        "phuong_xa": "Phường Bắc Lý",
-        "khoang_cach_km": 4.5,
+        "phuong_xa": "Phường Phú Hải",
+        "khoang_cach_km": 0.0,
         "ho_tro": 1
       }
     ]

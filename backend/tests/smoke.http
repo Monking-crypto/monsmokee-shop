@@ -36,7 +36,8 @@
 @adjustReason =
 @promotionCode =
 @promotionTitle =
-@deliveryAreaId = 1
+# Fill from GET /api/shipping/areas or GET /api/admin/delivery-areas after seeding
+@deliveryAreaId =
 @deliveryAreaProvince =
 @deliveryAreaDistrict =
 @deliveryAreaWard =
@@ -81,7 +82,7 @@ GET http://localhost/monsmokee/backend/public/api/shipping/areas
 ### Lọc khu vực theo tỉnh/quận huyện
 GET http://localhost/monsmokee/backend/public/api/shipping/areas?tinh=Qu%E1%BA%A3ng%20B%C3%ACnh&quan_huyen=TP.%20%C4%90%E1%BB%93ng%20H%E1%BB%9Bi
 
-### Thông tin cửa hàng cho footer và Click & Collect
+### Thông tin cửa hàng; hotline có thể null nếu STORE_HOTLINE chưa được cấu hình hợp lệ
 GET http://localhost/monsmokee/backend/public/api/store-info
 
 ### 1. Lấy CSRF token; REST Client cần giữ cookie session

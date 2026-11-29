@@ -1,6 +1,6 @@
 # Tiến độ dự án MON SMOKEE
 
-Cập nhật: 27/11/2026
+Cập nhật: 29/11/2026
 
 ## Đã hoàn thành
 
@@ -20,6 +20,7 @@ Cập nhật: 27/11/2026
 - Bước 14F: hồ sơ Customer/Admin chỉ sửa họ tên; đổi mật khẩu qua dịch vụ dùng chung, yêu cầu mật khẩu hiện tại, giới hạn sai theo tài khoản, tái tạo session và vô hiệu hóa reset ticket/OTP còn hiệu lực.
 - Bước 14G: script CLI khôi phục tài khoản Admin để đặt lại mật khẩu, đổi email/SĐT, mở khóa và liệt kê; có xác thực đầu vào và audit log không chứa mật khẩu.
 - Bước 14H: xóa danh mục chỉ khi không còn sản phẩm; rà soát xóa sản phẩm theo lô/đơn hàng/giỏ hàng/lịch sử kho, trả 409 khi còn tham chiếu lịch sử và giữ chức năng ẩn riêng.
+- Bước 15B: cập nhật seed khu vực theo khoảng cách/trạng thái được cung cấp, upsert theo ràng buộc unique; cấu hình địa chỉ, giờ mở cửa và hai khung Click & Collect. Hotline cấu hình tùy chọn qua `STORE_HOTLINE`, chuẩn hóa an toàn và trả null nếu thiếu/sai định dạng; database khu vực đang chạy phải cập nhật thủ công qua Admin > Khu vực giao hàng.
 
 ## Còn lại
 
