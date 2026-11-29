@@ -87,7 +87,7 @@ $profileController = new App\Controllers\Customer\ProfileController(
     new App\Services\PasswordChangeService($database, $businessConfig)
 );
 $requireCustomer = static fn(Request $request): bool =>
-    App\Middleware\RoleMiddleware::handle($request, 'Customer');
+    App\Middleware\RoleMiddleware::handle($request, 'Customer', $database);
 
 $router->get('/api/csrf', static function (Request $request): void {
     Response::success('CSRF token', [
@@ -219,7 +219,7 @@ $router->post(
 $router->get(
     '/api/auth/me',
     [$authController, 'me'],
-    [static fn(Request $request): bool => App\Middleware\AuthMiddleware::handle($request)]
+    [static fn(Request $request): bool => App\Middleware\AuthMiddleware::handle($request, $database)]
 );
 $router->post(
     '/api/auth/logout',

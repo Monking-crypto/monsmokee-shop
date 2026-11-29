@@ -1632,3 +1632,29 @@ Trả `khach_moi_theo_ngay` liên tục theo ngày và `top_khach_chi_tieu` tố
   }
 }
 ```
+
+## 31. Quản lý khách hàng Admin (UC10, Bước 20)
+
+Tất cả route yêu cầu Admin đã đăng nhập và xác thực OTP đầy đủ (`AdminMiddleware`). Các thao tác `PATCH` cần cookie session và `X-CSRF-Token` lấy từ `GET /api/csrf`. API chỉ chọn người dùng có vai trò `Customer`; không trả mật khẩu/hash và không cung cấp thao tác xóa, đổi email hoặc đổi mật khẩu khách.
+
+### `GET /api/admin/customers`
+
+Query tùy chọn: `page` (mặc định `1`), `per_page` (mặc định `20`, tối đa `50`), `q` (tìm họ tên/email/SĐT, tối đa 100 ký tự), `trang_thai` (`1` đang hoạt động hoặc `0` bị khóa), `sort` (`ngay_tao` hoặc `tong_chi`, mặc định `ngay_tao`) và `order` (`asc`/`desc`, mặc định `desc`). Chi tiêu chỉ cộng `don_hang.tong_thanh_toan` của đơn `THANH_CONG`; `so_don` đếm mọi trạng thái. Dữ liệu đơn được tổng hợp theo khách trong một truy vấn gộp.
+
+`data.customers[]` gồm `id`, mã hiển thị `ma_khach_hang` (`KH` + ID đệm số 0), `ho_ten`, `email`, `so_dien_thoai`, `trang_thai`, `trang_thai_tai_khoan`, `ngay_tao`, `so_don`, `so_don_thanh_cong`, `tong_chi` và `last_order`. `data.pagination` gồm `page`, `per_page`, `total`, `total_pages`.
+
+### `GET /api/admin/customers/{id}`
+
+Trả `data.customer` là hồ sơ không nhạy cảm, kèm metadata khóa/mở khóa; `data.statistics` gồm `tong_don`, số đơn `don_theo_trang_thai`, `tong_chi` chỉ từ đơn thành công, `don_gan_nhat`, `ngay_don_gan_nhat`, `so_danh_gia`; `data.recent_orders` tối đa 10 đơn mới nhất, chỉ gồm mã, ngày tạo, trạng thái và tổng thanh toán. ID không tồn tại hoặc không thuộc vai trò Customer trả `404` với `errors.code = CUSTOMER_NOT_FOUND`.
+
+### `PATCH /api/admin/customers/{id}/lock`
+
+Body JSON: `{"ly_do":"Lý do khóa"}`. Lý do bắt buộc, tối đa 255 ký tự. Transaction khóa dòng khách bằng `SELECT ... FOR UPDATE`, đặt `trang_thai = 0`, lưu lý do, Admin thực hiện và thời điểm. Khách bị khóa không thể đăng nhập bằng mật khẩu đúng; mật khẩu sai vẫn trả lỗi thông tin đăng nhập chung. Phiên Customer đang tồn tại bị hủy ở request được bảo vệ kế tiếp; đơn đang xử lý được giữ nguyên.
+
+### `PATCH /api/admin/customers/{id}/unlock`
+
+Không cần body. Transaction đặt `trang_thai = 1`, xóa lý do khóa và lưu Admin/thời điểm mở khóa. Khách có thể đăng nhập lại sau khi mở khóa.
+
+**Mã lỗi:** `401` chưa đăng nhập hoặc Admin chưa hoàn tất OTP; `403` không đủ vai trò hoặc CSRF sai; `404 CUSTOMER_NOT_FOUND` ID không tồn tại/không phải khách; `409 CUSTOMER_ALREADY_LOCKED` khóa lặp; `409 CUSTOMER_NOT_LOCKED` mở khóa tài khoản đang hoạt động; `422` tham số lọc hoặc lý do khóa không hợp lệ; `500` lỗi máy chủ với thông báo chung. Khóa/mở khóa ghi audit chỉ với Admin ID, hành động và ID khách; không ghi lý do hay dữ liệu hồ sơ vào log.
+
+Migration `database/migrations/012_admin_customer_lock.sql` bổ sung metadata khóa/mở khóa theo cách chạy lại an toàn; với database đang dùng, chạy migration 012 một lần theo hướng dẫn cài đặt (chạy lại cũng an toàn), không import lại `schema.sql`.

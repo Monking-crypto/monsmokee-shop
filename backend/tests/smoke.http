@@ -38,6 +38,12 @@
 @reviewVisibility = 0
 @reviewStarFilter =
 @reviewVisibilityFilter =
+@customerAdminId =
+@customerSearch =
+@customerAccountStatus =
+@customerListSort = ngay_tao
+@customerListOrder = desc
+@customerLockReason =
 @adminOrderId =
 @adminOrderStatus =
 @adminOrderType =
@@ -1065,5 +1071,36 @@ GET http://localhost/monsmokee/backend/public/api/csrf
 POST http://localhost/monsmokee/backend/public/api/admin/auth/otp/resend
 Content-Type: application/json
 X-CSRF-Token: {{csrfAfterAdminLogout.response.body.data.csrf_token}}
+
+{}
+
+### 20 Admin: danh sách khách hàng, tìm kiếm/lọc/sắp xếp (mọi giá trị lọc có thể để trống)
+GET http://localhost/monsmokee/backend/public/api/admin/customers?page=1&per_page=20&q={{customerSearch}}&trang_thai={{customerAccountStatus}}&sort={{customerListSort}}&order={{customerListOrder}}
+
+### 20 Admin: hồ sơ và thống kê của một khách hàng
+GET http://localhost/monsmokee/backend/public/api/admin/customers/{{customerAdminId}}
+
+### 20 Admin: lấy CSRF mới trước thao tác khóa
+# @name csrfCustomerLock
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+### 20 Admin: khóa khách; nhập lý do giả khi được hỏi
+# @prompt customerLockReason Nhập lý do kiểm thử, tối đa 255 ký tự
+PATCH http://localhost/monsmokee/backend/public/api/admin/customers/{{customerAdminId}}/lock
+Content-Type: application/json
+X-CSRF-Token: {{csrfCustomerLock.response.body.data.csrf_token}}
+
+{
+  "ly_do": "{{customerLockReason}}"
+}
+
+### 20 Admin: mở khóa khách
+# @name csrfCustomerUnlock
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+PATCH http://localhost/monsmokee/backend/public/api/admin/customers/{{customerAdminId}}/unlock
+Content-Type: application/json
+X-CSRF-Token: {{csrfCustomerUnlock.response.body.data.csrf_token}}
 
 {}

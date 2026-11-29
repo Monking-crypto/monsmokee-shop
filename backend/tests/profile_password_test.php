@@ -339,7 +339,7 @@ $assert(
     is_string($customerRoutes)
     && str_contains($customerRoutes, "'/api/profile'")
     && str_contains($customerRoutes, "'/api/profile/password'")
-    && str_contains($customerRoutes, "RoleMiddleware::handle(\$request, 'Customer')")
+    && str_contains($customerRoutes, "RoleMiddleware::handle(\$request, 'Customer', \$database)")
     && str_contains($customerRoutes, 'CsrfMiddleware::handle($request)'),
     'Customer profile routes must require Customer role and CSRF'
 );

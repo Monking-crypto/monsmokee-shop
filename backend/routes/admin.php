@@ -62,6 +62,9 @@ $adminStatisticsService = new App\Services\AdminStatisticsService(
     $adminBusinessConfig,
     new DateTimeZone($adminAppConfig['timezone'])
 );
+$customerAdminController = new App\Controllers\Admin\CustomerAdminController(
+    new App\Services\CustomerAdminService($adminDatabase)
+);
 $dashboardController = new App\Controllers\Admin\DashboardController($adminStatisticsService);
 $statisticsController = new App\Controllers\Admin\StatisticsController($adminStatisticsService);
 $requireVerifiedAdmin = static fn(Request $request): bool =>
@@ -261,6 +264,26 @@ $router->get(
     '/api/admin/statistics/customers',
     [$statisticsController, 'customers'],
     [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/customers',
+    [$customerAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/customers/{id}',
+    [$customerAdminController, 'show'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/customers/{id}/lock',
+    [$customerAdminController, 'lock'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/customers/{id}/unlock',
+    [$customerAdminController, 'unlock'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
 );
 $router->get(
     '/api/admin/orders/summary',
