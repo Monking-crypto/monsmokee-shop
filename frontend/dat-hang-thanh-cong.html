@@ -1,7 +1,33 @@
 <!doctype html>
-<html lang='vi'>
-<head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>dat-hang-thanh-cong - MON SMOKEE</title></head>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đặt hàng thành công - MON SMOKEE</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/variables.css">
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+  <link rel="stylesheet" href="assets/css/customer.css">
+  <link rel="stylesheet" href="assets/css/checkout.css">
+</head>
 <body>
-<!-- STUB: frontend/dat-hang-thanh-cong.html. Giai đoạn tiếp theo sẽ bổ sung giao diện và JavaScript ES Module. -->
+  <div id="site-header"></div>
+  <main class="ms-container checkout-page">
+    <section class="checkout-confirmation">
+      <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+      <h1>Đặt hàng thành công</h1>
+      <p>Cửa hàng đã nhận được đơn hàng của bạn.</p>
+      <p class="checkout-confirmation__code">Mã đơn hàng <strong id="order-code">Đang tải…</strong></p>
+      <p>Giỏ hàng đã được cập nhật. Bạn có thể tiếp tục mua sắm tại MON SMOKEE.</p>
+      <a class="ms-btn ms-btn--green" href="san-pham.html">Tiếp tục mua sắm</a>
+    </section>
+  </main>
+  <div id="site-footer"></div>
+  <div id="bottom-nav"></div>
+  <script type="module" src="assets/js/pages/order-confirmation.js"></script>
 </body>
 </html>

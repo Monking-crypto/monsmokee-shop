@@ -15,6 +15,7 @@ export const CONFIG = {
     store: true,
     shipping: true,
     cart: true,
+    checkout: true,
     adminInventory: true,
     adminPromotions: true,
     adminDeliveryAreas: true,

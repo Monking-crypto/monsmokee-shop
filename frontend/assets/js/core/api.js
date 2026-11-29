@@ -3,12 +3,13 @@ import { CONFIG } from './config.js';
 import { toast, notImplemented } from './ui.js';
 
 export class ApiError extends Error {
-  constructor(status, message, errors = null, retryAfterSeconds = 0, isCsrf = false) {
+  constructor(status, message, errors = null, retryAfterSeconds = 0, isCsrf = false, data = null) {
     super(message);
     this.status = status;
     this.errors = errors;
     this.retryAfterSeconds = retryAfterSeconds;
     this.isCsrf = isCsrf;
+    this.data = data;
     this.code = typeof errors?.code === 'string' ? errors.code : null;
   }
 }
@@ -62,6 +63,7 @@ function useMock(path) {
   if (route === '/cart' || route === '/cart/items' || /^\/cart\/items\/\d+$/.test(route)) {
     return !CONFIG.LIVE.cart;
   }
+  if (route === '/checkout/preview' || route === '/orders') return !CONFIG.LIVE.checkout;
   if (route === '/admin/stock-receipts' || route.startsWith('/admin/stock-receipts/')
     || route === '/admin/batches' || route === '/admin/stock-history') {
     return !CONFIG.LIVE.adminInventory;
@@ -161,7 +163,7 @@ async function parseResponse(response) {
 async function fetchCsrf() {
   const response = await fetch(`${CONFIG.API_BASE}/csrf`, {
     headers: { Accept: 'application/json' },
-    credentials: 'same-origin',
+    credentials: 'include',
   });
   recordServerTime(response);
   const json = await parseResponse(response);
@@ -173,8 +175,8 @@ async function fetchCsrf() {
   return token;
 }
 
-async function fetchApi(method, path, body, csrfToken) {
-  const headers = { Accept: 'application/json' };
+async function fetchApi(method, path, body, csrfToken, extraHeaders = {}) {
+  const headers = { Accept: 'application/json', ...extraHeaders };
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   if (MUTATING_METHODS.has(method)) {
     headers['X-CSRF-Token'] = csrfToken;
@@ -183,7 +185,7 @@ async function fetchApi(method, path, body, csrfToken) {
   const response = await fetch(CONFIG.API_BASE + path, {
     method,
     headers,
-    credentials: 'same-origin',
+    credentials: 'include',
     body: MUTATING_METHODS.has(method)
       ? (isFormData ? body : JSON.stringify(body ?? {}))
       : undefined,
@@ -192,7 +194,7 @@ async function fetchApi(method, path, body, csrfToken) {
   return { response, json: await parseResponse(response) };
 }
 
-async function raw(method, path, body) {
+async function raw(method, path, body, extraHeaders) {
   path = developmentDate(path, method);
   if (useMock(path)) {
     const { handle } = await import('./mock.js');
@@ -201,23 +203,23 @@ async function raw(method, path, body) {
   }
 
   if (!MUTATING_METHODS.has(method)) {
-    const { response, json } = await fetchApi(method, path, body);
+    const { response, json } = await fetchApi(method, path, body, null, extraHeaders);
     return { status: response.status, json, response };
   }
 
   let token = await fetchCsrf();
-  let result = await fetchApi(method, path, body, token);
+  let result = await fetchApi(method, path, body, token, extraHeaders);
   if (result.response.status === 403 && isCsrfFailure(result.json)) {
     token = await fetchCsrf();
-    result = await fetchApi(method, path, body, token);
+    result = await fetchApi(method, path, body, token, extraHeaders);
   }
   return { status: result.response.status, json: result.json, response: result.response };
 }
 
 /** Trả về `data` khi thành công; ném ApiError khi thất bại. */
-export async function request(method, path, body) {
+export async function request(method, path, body, options = {}) {
   let out;
-  try { out = await raw(method, path, body); }
+  try { out = await raw(method, path, body, options.headers); }
   catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'Không thể kết nối máy chủ. Vui lòng thử lại.');
@@ -239,11 +241,12 @@ export async function request(method, path, body) {
     errors,
     parseRetryAfter(out.response, errors),
     csrfFailure,
+    json?.data ?? null,
   );
 }
 export const api = {
   get: (p) => request('GET', p),
-  post: (p, b = {}) => request('POST', p, b),
+  post: (p, b = {}, options = {}) => request('POST', p, b, options),
   put: (p, b = {}) => request('PUT', p, b),
   patch: (p, b = {}) => request('PATCH', p, b),
   del: (p) => request('DELETE', p),
