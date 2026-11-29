@@ -1,5 +1,6 @@
 // mock.js - dữ liệu mẫu dùng chung cho giao diện khách và quản trị
 import { normalizeKeyword } from './format.js';
+import { CONFIG } from './config.js';
 
 const CATS = [
   ['banh-keo', 'Bánh kẹo', 'cookie', ['Bánh quy', 'Kẹo', 'Snack', 'Bánh ngọt']],
@@ -96,7 +97,7 @@ const isoDateAfterDays = (days) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 function nearExpiryProducts() {
-  return allProducts().filter((p) => p.trang_thai !== 'an').slice(0, 8).map((p, index) => {
+  return allProducts().filter(productIsVisible).slice(0, 8).map((p, index) => {
     const days = index + 1;
     return withSale(p, 50, { near_expiry_days: days, hsd: isoDateAfterDays(days) });
   });
@@ -104,29 +105,133 @@ function nearExpiryProducts() {
 const vietnamParts = (date = new Date()) => Object.fromEntries(new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: 'numeric', day: 'numeric',
 }).formatToParts(date).filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)]));
-const getFridayActive = () => new Date().toLocaleDateString('en-US', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'short' }) === 'Fri' || localStorage.getItem('ms_dev_friday') === '1';
-function nextFridayStart() {
-  const { year, month, day } = vietnamParts();
+const vietnamIso = (timestamp) => new Date(timestamp + 7 * 60 * 60 * 1000).toISOString().replace('Z', '+07:00');
+function fridayDates(now = new Date()) {
+  const { year, month, day } = vietnamParts(now);
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  const daysUntilFriday = (5 - weekday + 7) % 7 || 7;
-  return new Date(Date.UTC(year, month - 1, day + daysUntilFriday, -7)).toISOString();
+  const daysSinceFriday = (weekday - 5 + 7) % 7;
+  const currentFriday = Date.UTC(year, month - 1, day - daysSinceFriday, -7);
+  const activeFriday = weekday === 5;
+  const startsAt = activeFriday ? currentFriday : currentFriday + 7 * 86400000;
+  const endsAt = startsAt + 86400000 - 1000;
+  return {
+    activeFriday,
+    startsAt,
+    endsAt,
+    nextStart: activeFriday ? startsAt + 7 * 86400000 : startsAt,
+    lastFridayEnd: currentFriday + 86400000 - 1000,
+  };
 }
-function endOfFriday() {
-  const { year, month, day } = vietnamParts();
-  return new Date(Date.UTC(year, month - 1, day + 1, -7) - 1000).toISOString();
+function fridaySaleWindow(now = new Date()) {
+  const dates = fridayDates(now);
+  const override = localStorage.getItem('ms_dev_friday');
+  if (override === 'ended') {
+    return { active: false, ended: true, ...dates };
+  }
+  if (override === '1' || override === 'empty') {
+    let schedule;
+    try { schedule = JSON.parse(localStorage.getItem('ms_mock_friday_window') || 'null'); } catch { schedule = null; }
+    if (!schedule || schedule.mode !== override || !Number.isFinite(schedule.endsAt)) {
+      schedule = { mode: override, startsAt: now.getTime() - 60000, endsAt: now.getTime() + 15 * 60000 };
+      localStorage.setItem('ms_mock_friday_window', JSON.stringify(schedule));
+    }
+    if (now.getTime() < schedule.endsAt) {
+      return {
+        active: true,
+        ended: false,
+        startsAt: schedule.startsAt,
+        endsAt: schedule.endsAt,
+        nextStart: dates.nextStart,
+      };
+    }
+    return { active: false, ended: true, ...dates };
+  }
+  const inSaleWindow = dates.activeFriday && now.getTime() <= dates.endsAt;
+  return {
+    active: inSaleWindow,
+    ended: !dates.activeFriday && now.getTime() >= dates.lastFridayEnd
+      && now.getTime() - dates.lastFridayEnd <= 60000,
+    ...dates,
+  };
+}
+const getFridayActive = () => fridaySaleWindow().active;
+function fridaySaleData(now = new Date()) {
+  const window = fridaySaleWindow(now);
+  const products = allProducts().filter(productIsVisible);
+  const promo = fridayProgram() || { id: 'friday-sale', enabled: true, productIds: [] };
+  if (!promo.productIds.length) {
+    promo.productIds = [...products].filter((product) => product.so_luong_ton > 0)
+      .sort(() => Math.random() - .5).slice(0, 10).map((product) => product.id);
+    saveFridayProgram(promo);
+  }
+  const nearExpiry = new Map(nearExpiryProducts().map((product) => [Number(product.id), product]));
+  const saleProducts = window.active && promo.enabled && localStorage.getItem('ms_dev_friday') !== 'empty'
+    ? products.filter((product) => promo.productIds.includes(product.id)).slice(0, 10)
+      .map((product) => {
+        const category = allCategories().find((item) => Number(item.id) === Number(product.danh_muc_id));
+        const expiryProduct = nearExpiry.get(Number(product.id));
+        return withSale(expiryProduct || product, expiryProduct ? 50 : 10, {
+          danh_muc: category ? { id: category.id, ten_danh_muc: category.ten_danh_muc, slug: category.slug } : null,
+        });
+      })
+    : [];
+  return {
+    active: window.active,
+    ended: window.ended,
+    server_time: vietnamIso(now.getTime()),
+    starts_at: vietnamIso(window.startsAt),
+    ends_at: vietnamIso(window.endsAt),
+    next_start: vietnamIso(window.nextStart),
+    discount_percent: 10,
+    max_products: 10,
+    products: saleProducts,
+  };
 }
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(`ms_mock_${k}`)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem(`ms_mock_${k}`, JSON.stringify(v)),
 };
+const DEFAULT_DELIVERY_AREAS = [
+  { id: 1, tinh: 'Quảng Bình', quan_huyen: 'TP. Đồng Hới', phuong_xa: 'Đồng Phú', khoang_cach_km: 1.4, ho_tro: 1 },
+  { id: 2, tinh: 'Quảng Bình', quan_huyen: 'TP. Đồng Hới', phuong_xa: 'Nam Lý', khoang_cach_km: 2.1, ho_tro: 1 },
+  { id: 3, tinh: 'Quảng Bình', quan_huyen: 'TP. Đồng Hới', phuong_xa: 'Hải Thành', khoang_cach_km: 2.4, ho_tro: 1 },
+  { id: 4, tinh: 'Quảng Bình', quan_huyen: 'TP. Đồng Hới', phuong_xa: 'Bắc Lý', khoang_cach_km: 3.2, ho_tro: 1 },
+];
+const allDeliveryAreas = () => store.get('deliveryAreas', DEFAULT_DELIVERY_AREAS);
 export function setMockAdminAuthenticated(authenticated) {
   store.set('adminAuth', Boolean(authenticated));
 }
 const allProducts = () => store.get('products', PRODUCTS);
 const allCategories = () => store.get('categories', CATS).slice().sort((a, b) => (a.thu_tu || a.id) - (b.thu_tu || b.id));
+const categoryIsVisible = (category) => category.trang_thai === undefined || Number(category.trang_thai) === 1;
+const productIsVisible = (product) => product.trang_thai !== 'an' && Number(product.trang_thai) !== 0;
+const categorySlug = (value) => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function uniqueCategorySlug(name, categories, exceptId = null) {
+  const base = categorySlug(name);
+  let candidate = base;
+  let suffix = 2;
+  while (categories.some((category) => Number(category.id) !== Number(exceptId) && category.slug === candidate)) {
+    candidate = `${base}-${suffix++}`;
+  }
+  return candidate;
+}
+function adminProduct(product) {
+  const category = allCategories().find((item) => Number(item.id) === Number(product.danh_muc_id));
+  return {
+    ...product,
+    ten: product.ten || product.ten_san_pham,
+    ten_danh_muc: product.ten_danh_muc || category?.ten_danh_muc || '',
+    gia: Number(product.gia ?? product.gia_ban) || 0,
+    anh: product.anh || product.hinh_anh || null,
+    anh_thumb: product.anh_thumb || product.hinh_anh || null,
+    trang_thai: product.trang_thai === 'an' || Number(product.trang_thai) === 0 ? 0 : 1,
+  };
+}
 function cartData() {
   const quantities = store.get('cart', {});
-  const products = allProducts();
+  const saleProducts = new Map(fridaySaleData().products.map((product) => [Number(product.id), product]));
+  const products = allProducts().map((product) => saleProducts.get(Number(product.id)) || product);
   const items = Object.entries(quantities).flatMap(([id, amount]) => {
     const product = products.find((entry) => entry.id === Number(id));
     const so_luong = Number(amount) || 0;
@@ -170,6 +275,7 @@ function adminCategories() {
   const products = allProducts();
   return allCategories().map((category) => ({
     ...category,
+    trang_thai: category.trang_thai === undefined ? 1 : Number(category.trang_thai),
     product_count: products.filter((product) => Number(product.danh_muc_id) === Number(category.id)).length,
   }));
 }
@@ -250,22 +356,11 @@ const fail = (status, message, errors = null) => ({ success: false, status, mess
 function home() {
   const products = allProducts().filter((p) => p.trang_thai !== 'an');
   const categories = allCategories();
-  const active = getFridayActive();
-  const promo = fridayProgram() || { id: 'friday-sale', enabled: true, productIds: [] };
-  if (!promo.productIds.length) {
-    promo.productIds = [...products].filter((p) => p.so_luong_ton > 0).sort(() => Math.random() - .5).slice(0, 10).map((p) => p.id);
-    saveFridayProgram(promo);
-  }
-  const selected = products.filter((p) => promo.productIds.includes(p.id)).slice(0, 10);
+  const fridaySale = fridaySaleData();
   const near = nearExpiryProducts();
   return {
     categories,
-    friday_sale: {
-      active: active && promo.enabled,
-      enabled: promo.enabled,
-      next_start: nextFridayStart(), ends_at: endOfFriday(),
-      products: active && promo.enabled ? selected.map((p) => withSale(p, 10)) : [],
-    },
+    friday_sale: fridaySale,
     near_expiry: near,
     best_sellers: [...products].sort((a, b) => b.luot_ban - a.luot_ban).slice(0, 10),
     suggested: products.filter((p) => p.so_luong_ton > 0).slice(10, 20),
@@ -277,10 +372,13 @@ function listProducts(params) {
   const q = normalizeKeyword(params.get('q') || '');
   const categories = allCategories();
   const cat = categories.find((c) => c.slug === params.get('category'));
+  const categoryId = Number(params.get('category_id')) || 0;
   const sub = params.get('sub') || '';
-  let list = (params.get('near_expiry') === '1' ? nearExpiryProducts() : allProducts()).filter((p) => p.trang_thai !== 'an'
+  let list = (params.get('near_expiry') === '1' ? nearExpiryProducts() : allProducts()).filter((p) => productIsVisible(p)
     && (!q || normalizeKeyword(p.ten_san_pham).includes(q))
     && (!cat || p.danh_muc_id === cat.id)
+    && (!categoryId || Number(p.danh_muc_id) === categoryId)
+    && categoryIsVisible(categories.find((category) => Number(category.id) === Number(p.danh_muc_id)) || {})
     && (!sub || normalizeKeyword(p.nhom_con) === normalizeKeyword(cat?.children.find((x) => x.slug === sub)?.ten || sub))
     && (!params.get('in_stock') || p.so_luong_ton > 0)
     && (!params.get('discount') || p.phan_tram_giam > 0)
@@ -293,8 +391,43 @@ function listProducts(params) {
   else if (sort === 'hsd') list.sort((a, b) => a.near_expiry_days - b.near_expiry_days);
   else if (sort === 'newest') list.sort((a, b) => b.id - a.id);
   const page = Math.max(1, Number(params.get('page')) || 1);
-  const perPage = Math.min(20, Math.max(1, Number(params.get('per_page')) || 24));
-  return { items: list.slice((page - 1) * perPage, page * perPage), total: list.length, page, per_page: perPage };
+  const perPage = Math.min(50, Math.max(1, Number(params.get('per_page')) || 12));
+  const nowParam = params.get('now');
+  const now = nowParam ? new Date(`${nowParam}T12:00:00+07:00`) : new Date();
+  const fridayProducts = new Map(fridaySaleData(now).products.map((product) => [Number(product.id), product]));
+  const products = list.slice((page - 1) * perPage, page * perPage).map((product) => {
+    const category = categories.find((item) => Number(item.id) === Number(product.danh_muc_id));
+    const saleProduct = fridayProducts.get(Number(product.id));
+    const current = saleProduct || product;
+    return {
+      id: Number(current.id),
+      ten_san_pham: current.ten_san_pham,
+      gia_ban: Number(current.gia_ban) || 0,
+      gia_goc: Number(current.gia_ban) || 0,
+      phan_tram_giam: Number(current.phan_tram_giam) || 0,
+      gia_ban_hieu_luc: Number(current.gia_hieu_luc ?? current.gia_ban) || 0,
+      nhan_khuyen_mai: saleProduct ? 'THU_SAU' : (current.nhan_khuyen_mai || (params.get('near_expiry') === '1' ? 'CAN_HAN' : null)),
+      anh_thumb: current.hinh_anh || 'placeholder-product.svg',
+      don_vi_tinh: current.don_vi_tinh || '',
+      so_luong_ton: Number(current.so_luong_ton) || 0,
+      con_hang: Number(current.so_luong_ton) > 0,
+      danh_muc_id: Number(current.danh_muc_id),
+      danh_muc_slug: category?.slug || '',
+      danh_muc: category ? { id: category.id, ten_danh_muc: category.ten_danh_muc, slug: category.slug } : null,
+      luot_ban: Number(current.luot_ban) || 0,
+      ...(current.hsd ? { han_su_dung: current.hsd } : {}),
+      ...(Number(current.near_expiry_days) ? { near_expiry_days: Number(current.near_expiry_days) } : {}),
+    };
+  });
+  return {
+    products,
+    pagination: {
+      page,
+      per_page: perPage,
+      total: list.length,
+      has_more: page * perPage < list.length,
+    },
+  };
 }
 
 let adminSecrets;
@@ -309,8 +442,96 @@ export async function handle(method, path, body = {}) {
   const params = new URLSearchParams(query);
   if (route === '/csrf') return ok({ token: 'mock' });
   if (route === '/home') return ok(home());
-  if (route === '/categories') return ok(allCategories());
+  if (route === '/promotions/friday-sale' && method === 'GET') return ok(fridaySaleData());
+  if (route === '/categories') return ok({ categories: allCategories().filter(categoryIsVisible) });
+  if (route === '/store-info' && method === 'GET') return ok({
+    ten_cua_hang: 'MON SMOKEE',
+    dia_chi: 'TP. Đồng Hới, Quảng Bình',
+    hotline: '',
+    gio_mo_cua: '07:00',
+    gio_dong_cua: '21:30',
+  });
+  if (route === '/shipping/areas' && method === 'GET') {
+    return ok({ areas: allDeliveryAreas().filter((area) => Number(area.ho_tro) === 1) });
+  }
+  if (route === '/shipping/quote' && method === 'POST') {
+    const area = allDeliveryAreas().find((item) => Number(item.id) === Number(body.khu_vuc_id));
+    const amount = Number(body.tien_hang_sau_giam);
+    if (!area || !Number.isInteger(amount) || amount < 0) {
+      return fail(422, 'Dữ liệu tính phí giao hàng không hợp lệ', {
+        ...(!area ? { khu_vuc_id: 'Khu vực giao hàng không hợp lệ' } : {}),
+        ...(!Number.isInteger(amount) || amount < 0 ? { tien_hang_sau_giam: 'Phải là số nguyên không âm' } : {}),
+      });
+    }
+    const distance = Number(area.khoang_cach_km);
+    const giaoDuoc = Number(area.ho_tro) === 1
+      && !(amount < CONFIG.COD_MIN_ORDER && distance > CONFIG.FREESHIP_MAX_KM);
+    const mienPhi = giaoDuoc && (amount >= CONFIG.FREESHIP_FROM || distance <= CONFIG.FREESHIP_MAX_KM);
+    const phi = !giaoDuoc || mienPhi ? 0 : 15000;
+    const codAllowed = giaoDuoc && amount >= CONFIG.COD_MIN_ORDER;
+    return ok({
+      khu_vuc_id: Number(area.id),
+      khoang_cach_km: distance,
+      giao_duoc: giaoDuoc,
+      phi_ship_tam_tinh: phi,
+      mien_phi: giaoDuoc && mienPhi,
+      ly_do: !giaoDuoc
+        ? 'Đơn hàng dưới mức tối thiểu giao hàng; vui lòng chọn Click & Collect'
+        : mienPhi ? 'Đủ điều kiện miễn phí giao hàng.' : 'Phí vận chuyển tạm tính theo khu vực',
+      cho_phep_cod: codAllowed,
+      ly_do_khong_cod: codAllowed ? null : 'Đơn hàng chưa đạt mức tối thiểu hỗ trợ COD; vui lòng chọn Click & Collect',
+    });
+  }
+  if (route === '/promotions/active' && method === 'GET') {
+    const nowParam = params.get('now');
+    const now = nowParam ? new Date(`${nowParam}T12:00:00+07:00`) : new Date();
+    if (Number.isNaN(now.getTime())) return fail(422, 'Thời gian kiểm thử không hợp lệ', { now: 'now phải là ngày ISO hợp lệ' });
+    const friday = fridaySaleData(now);
+    return ok({
+      promotions: friday.active ? [{
+        id: 'friday-sale',
+        ma_khuyen_mai: 'FRIDAY-SALE',
+        ten_chuong_trinh: 'Siêu sale Thứ 6',
+        loai: 'THU_SAU',
+        phan_tram_giam: friday.discount_percent,
+        ngay_bat_dau: friday.starts_at,
+        ngay_ket_thuc: friday.ends_at,
+        products: friday.products,
+      }] : [],
+    });
+  }
   if (route === '/products' && method === 'GET') return ok(listProducts(params));
+  const productMatch = route.match(/^\/products\/(\d+)$/);
+  if (productMatch && method === 'GET') {
+    const id = Number(productMatch[1]);
+    const nowParam = params.get('now');
+    const now = nowParam ? new Date(`${nowParam}T12:00:00+07:00`) : new Date();
+    const product = allProducts().find((item) => Number(item.id) === id && item.trang_thai !== 'an');
+    if (!product) return fail(404, 'Không tìm thấy sản phẩm');
+    const category = allCategories().find((item) => Number(item.id) === Number(product.danh_muc_id));
+    const fridayProduct = fridaySaleData(now).products.find((item) => Number(item.id) === id);
+    const current = fridayProduct || product;
+    return ok({
+      product: {
+        id,
+        ten_san_pham: current.ten_san_pham,
+        mo_ta: current.mo_ta || '',
+        anh: current.hinh_anh || 'assets/img/placeholder-product.svg',
+        anh_thumb: current.hinh_anh || 'assets/img/placeholder-product.svg',
+        don_vi_tinh: current.don_vi_tinh || '',
+        gia_ban: Number(current.gia_ban) || 0,
+        gia_goc: Number(product.gia_ban) || 0,
+        phan_tram_giam: Number(current.phan_tram_giam) || 0,
+        gia_ban_hieu_luc: Number(current.gia_hieu_luc ?? current.gia_ban) || 0,
+        nhan_khuyen_mai: fridayProduct ? 'THU_SAU' : (current.nhan_khuyen_mai || null),
+        danh_muc: category
+          ? { id: category.id, ten_danh_muc: category.ten_danh_muc, slug: category.slug }
+          : null,
+        con_hang: Number(current.so_luong_ton) > 0,
+        ...(current.nhan_khuyen_mai === 'CAN_HAN' && current.hsd ? { han_su_dung: current.hsd } : {}),
+      },
+    });
+  }
   if (route === '/locations/provinces') return ok([{ id: 'quang-binh', ten: 'Quảng Bình' }, { id: 'quang-tri', ten: 'Quảng Trị' }]);
   if (route === '/locations/districts') return ok(params.get('province') === 'quang-binh' ? [{ id: 'dong-hoi', ten: 'TP. Đồng Hới' }, { id: 'bo-trach', ten: 'Huyện Bố Trạch' }] : [{ id: 'dong-ha', ten: 'TP. Đông Hà' }]);
   if (route === '/locations/wards') {
@@ -332,7 +553,7 @@ export async function handle(method, path, body = {}) {
     c[product.id] = next; store.set('cart', c);
     return ok({ count: cartData().count });
   }
-  if (/^\/cart\/items\/\d+$/.test(route) && method === 'PUT') {
+  if (/^\/cart\/items\/\d+$/.test(route) && (method === 'PUT' || method === 'PATCH')) {
     const id = Number(route.split('/').pop()), c = store.get('cart', {});
     const product = allProducts().find((item) => item.id === id), quantity = Number(body.so_luong);
     if (!product || !c[id]) return fail(404, 'Không tìm thấy sản phẩm trong giỏ hàng');
@@ -409,43 +630,48 @@ export async function handle(method, path, body = {}) {
   }
   if (route.startsWith('/admin/') && !store.get('adminAuth', false)) return fail(401, 'Chưa đăng nhập quản trị');
   if (route === '/admin/dashboard' && method === 'GET') return ok(dashboardData());
-  if (route === '/admin/categories' && method === 'GET') return ok(adminCategories());
+  if (route === '/admin/categories' && method === 'GET') return ok({ categories: adminCategories() });
   if (route === '/admin/categories' && method === 'POST') {
     const categories = allCategories();
-    if (!String(body.ten_danh_muc || '').trim() || !String(body.slug || '').trim()
-      || categories.some((category) => category.slug === body.slug)) {
-      return fail(422, 'Tên và đường dẫn danh mục là bắt buộc và phải duy nhất');
-    }
+    const name = String(body.ten_danh_muc || '').trim();
+    if (!name || name.length > 100) return fail(422, 'Tên danh mục là bắt buộc và tối đa 100 ký tự');
     const category = {
       id: Math.max(0, ...categories.map((entry) => Number(entry.id))) + 1,
-      ten_danh_muc: String(body.ten_danh_muc).trim(), slug: body.slug, icon: body.icon || 'box',
-      thu_tu: Number(body.thu_tu) || categories.length + 1, children: Array.isArray(body.children) ? body.children : [],
+      ten_danh_muc: name,
+      slug: uniqueCategorySlug(name, categories),
+      icon: 'box',
+      thu_tu: Number.isInteger(Number(body.thu_tu)) && Number(body.thu_tu) >= 0 ? Number(body.thu_tu) : 0,
+      trang_thai: 1,
     };
     store.set('categories', [...categories, category]);
-    return ok(category, 'Đã thêm danh mục');
+    return ok({ id: category.id }, 'Đã tạo danh mục');
   }
   if (/^\/admin\/categories\/\d+$/.test(route) && method === 'PUT') {
     const id = Number(route.split('/').pop()), categories = allCategories();
     const index = categories.findIndex((category) => Number(category.id) === id);
     if (index < 0) return fail(404, 'Không tìm thấy danh mục');
-    if (!String(body.ten_danh_muc || '').trim() || !String(body.slug || '').trim()
-      || categories.some((category) => Number(category.id) !== id && category.slug === body.slug)) {
-      return fail(422, 'Tên và đường dẫn danh mục là bắt buộc và phải duy nhất');
-    }
+    const name = String(body.ten_danh_muc || '').trim();
+    if (!name || name.length > 100) return fail(422, 'Tên danh mục là bắt buộc và tối đa 100 ký tự');
     categories[index] = {
-      ...categories[index], ...body, id, ten_danh_muc: String(body.ten_danh_muc).trim(),
-      thu_tu: Number(body.thu_tu) || categories[index].thu_tu,
-      children: Array.isArray(body.children) ? body.children : categories[index].children,
+      ...categories[index],
+      id,
+      ten_danh_muc: name,
+      slug: uniqueCategorySlug(name, categories, id),
+      icon: 'box',
+      thu_tu: Number.isInteger(Number(body.thu_tu)) && Number(body.thu_tu) >= 0 ? Number(body.thu_tu) : 0,
     };
     store.set('categories', categories);
-    return ok(categories[index], 'Đã lưu danh mục');
+    return ok({ id }, 'Đã cập nhật danh mục');
   }
-  if (/^\/admin\/categories\/\d+$/.test(route) && method === 'DELETE') {
-    const id = Number(route.split('/').pop()), category = adminCategories().find((entry) => Number(entry.id) === id);
+  if (/^\/admin\/categories\/\d+\/visibility$/.test(route) && method === 'PATCH') {
+    const id = Number(route.split('/')[3]), categories = allCategories();
+    const category = categories.find((entry) => Number(entry.id) === id);
+    const visible = Number(body.trang_thai);
     if (!category) return fail(404, 'Không tìm thấy danh mục');
-    if (category.product_count > 0) return fail(409, `Không thể xóa vì danh mục còn ${category.product_count} sản phẩm`);
-    store.set('categories', allCategories().filter((entry) => Number(entry.id) !== id));
-    return ok({}, 'Đã xóa danh mục');
+    if (![0, 1].includes(visible)) return fail(422, 'trang_thai phải là 0 hoặc 1');
+    category.trang_thai = visible;
+    store.set('categories', categories);
+    return ok({ id, trang_thai: visible }, 'Đã cập nhật trạng thái danh mục');
   }
   if (route === '/admin/orders' && method === 'GET') {
     const q = normalizeKeyword(params.get('q') || ''), status = params.get('status') || '', methodFilter = params.get('method') || '';
@@ -491,21 +717,100 @@ export async function handle(method, path, body = {}) {
     return ok(order, 'Đã cập nhật phí giao hàng');
   }
   if (route === '/admin/products' && method === 'GET') {
-    const all = allProducts();
-    return ok({ items: all, categories: allCategories() });
+    const search = normalizeKeyword(params.get('q') || '');
+    const categoryId = Number(params.get('category_id')) || 0;
+    const status = params.has('trang_thai') ? Number(params.get('trang_thai')) : null;
+    const list = allProducts().filter((product) => {
+      const item = adminProduct(product);
+      return (!search || normalizeKeyword(item.ten).includes(search))
+        && (!categoryId || Number(item.danh_muc_id) === categoryId)
+        && (status === null || item.trang_thai === status);
+    }).map(adminProduct);
+    const currentPage = Math.max(1, Number(params.get('page')) || 1);
+    const perPage = Math.min(50, Math.max(1, Number(params.get('per_page')) || 20));
+    const total = list.length;
+    const totalPages = Math.ceil(total / perPage);
+    return ok({
+      products: list.slice((currentPage - 1) * perPage, currentPage * perPage),
+      pagination: { page: currentPage, per_page: perPage, total, total_pages: totalPages },
+    });
   }
   if (route === '/admin/products' && method === 'POST') {
     const all = allProducts();
-    const product = { ...body, id: Math.max(0, ...all.map((p) => p.id)) + 1, gia_hieu_luc: body.gia_ban, phan_tram_giam: 0, luot_ban: 0 };
+    const product = {
+      id: Math.max(0, ...all.map((p) => Number(p.id))) + 1,
+      ten: String(body.ten || '').trim(),
+      ten_san_pham: String(body.ten || '').trim(),
+      danh_muc_id: Number(body.danh_muc_id),
+      gia: Number(body.gia),
+      gia_ban: Number(body.gia),
+      gia_hieu_luc: Number(body.gia),
+      don_vi_tinh: String(body.don_vi_tinh || ''),
+      mo_ta: String(body.mo_ta || ''),
+      anh: body.anh || null,
+      anh_thumb: null,
+      hinh_anh: body.anh || 'assets/img/placeholder-product.svg',
+      so_luong_ton: 0,
+      trang_thai: 'dang_ban',
+      phan_tram_giam: 0,
+      luot_ban: 0,
+    };
     store.set('products', [...all, product]);
-    return ok(product, 'Đã thêm sản phẩm');
+    return ok({ id: product.id }, 'Đã tạo sản phẩm');
   }
   if (/^\/admin\/products\/\d+$/.test(route) && method === 'PUT') {
     const id = Number(route.split('/').pop()), all = allProducts();
     const index = all.findIndex((p) => p.id === id);
     if (index < 0) return fail(404, 'Không tìm thấy sản phẩm');
-    all[index] = { ...all[index], ...body, id, gia_hieu_luc: body.gia_ban };
-    store.set('products', all); return ok(all[index], 'Đã lưu thay đổi');
+    const updated = {
+      ...all[index],
+      ten: String(body.ten || '').trim(),
+      ten_san_pham: String(body.ten || '').trim(),
+      danh_muc_id: Number(body.danh_muc_id),
+      gia: Number(body.gia),
+      gia_ban: Number(body.gia),
+      gia_hieu_luc: Number(body.gia),
+      don_vi_tinh: String(body.don_vi_tinh || ''),
+      mo_ta: String(body.mo_ta || ''),
+      id,
+    };
+    if (Object.prototype.hasOwnProperty.call(body, 'anh')) {
+      updated.anh = body.anh;
+      updated.hinh_anh = body.anh || 'assets/img/placeholder-product.svg';
+    }
+    all[index] = updated;
+    store.set('products', all); return ok({ id }, 'Đã cập nhật sản phẩm');
+  }
+  if (/^\/admin\/products\/\d+\/visibility$/.test(route) && method === 'PATCH') {
+    const id = Number(route.split('/')[3]), all = allProducts();
+    const product = all.find((item) => Number(item.id) === id);
+    const visible = Number(body.trang_thai);
+    if (!product) return fail(404, 'Không tìm thấy sản phẩm');
+    if (![0, 1].includes(visible)) return fail(422, 'trang_thai phải là 0 hoặc 1');
+    product.trang_thai = visible ? 'dang_ban' : 'an';
+    store.set('products', all);
+    return ok({ id, trang_thai: visible }, 'Đã cập nhật trạng thái sản phẩm');
+  }
+  if (/^\/admin\/products\/\d+\/image$/.test(route) && method === 'POST') {
+    const id = Number(route.split('/')[3]), all = allProducts();
+    const product = all.find((item) => Number(item.id) === id);
+    const file = body instanceof FormData ? body.get('image') : null;
+    if (!product) return fail(404, 'Không tìm thấy sản phẩm');
+    if (!(file instanceof File) || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+      || file.size < 1 || file.size > 2 * 1024 * 1024) {
+      return fail(422, 'Ảnh phải là JPEG, PNG hoặc WebP và không quá 2 MB');
+    }
+    const image = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+      reader.readAsDataURL(file);
+    });
+    product.anh = image;
+    product.anh_thumb = image;
+    product.hinh_anh = image;
+    store.set('products', all);
+    return ok({ id, anh: image, anh_thumb: image }, 'Đã cập nhật ảnh sản phẩm');
   }
   if (/^\/admin\/products\/\d+$/.test(route) && method === 'DELETE') {
     const id = Number(route.split('/').pop()), all = allProducts();
@@ -516,6 +821,230 @@ export async function handle(method, path, body = {}) {
     store.set('products', allProducts().filter((p) => !ids.has(p.id))); return ok({});
   }
   if (route === '/admin/products/reset' && method === 'POST') { store.set('products', PRODUCTS); return ok({}); }
+  if (route === '/admin/delivery-areas' && method === 'GET') {
+    return ok({ areas: allDeliveryAreas() });
+  }
+  if (route === '/admin/delivery-areas' && method === 'POST') {
+    const areas = allDeliveryAreas();
+    const area = {
+      id: Math.max(0, ...areas.map((item) => Number(item.id))) + 1,
+      tinh: String(body.tinh || '').trim(),
+      quan_huyen: String(body.quan_huyen || '').trim(),
+      phuong_xa: String(body.phuong_xa || '').trim(),
+      khoang_cach_km: Number(body.khoang_cach_km),
+      ho_tro: Number(body.ho_tro),
+    };
+    if (!area.tinh || !area.quan_huyen || !area.phuong_xa
+      || !Number.isFinite(area.khoang_cach_km) || area.khoang_cach_km < 0 || area.khoang_cach_km > 999.9
+      || ![0, 1].includes(area.ho_tro)) return fail(422, 'Dữ liệu khu vực giao hàng không hợp lệ');
+    if (areas.some((item) => item.tinh === area.tinh && item.quan_huyen === area.quan_huyen && item.phuong_xa === area.phuong_xa)) {
+      return fail(409, 'Khu vực giao hàng đã tồn tại');
+    }
+    store.set('deliveryAreas', [...areas, area]);
+    return ok({ id: area.id }, 'Đã tạo khu vực giao hàng');
+  }
+  const deliveryAreaMatch = route.match(/^\/admin\/delivery-areas\/(\d+)(?:\/status)?$/);
+  if (deliveryAreaMatch && method === 'PUT') {
+    const id = Number(deliveryAreaMatch[1]), areas = allDeliveryAreas();
+    const index = areas.findIndex((item) => Number(item.id) === id);
+    if (index < 0) return fail(404, 'Không tìm thấy khu vực giao hàng');
+    areas[index] = {
+      ...areas[index],
+      tinh: String(body.tinh || '').trim(),
+      quan_huyen: String(body.quan_huyen || '').trim(),
+      phuong_xa: String(body.phuong_xa || '').trim(),
+      khoang_cach_km: Number(body.khoang_cach_km),
+      ho_tro: Number(body.ho_tro),
+    };
+    store.set('deliveryAreas', areas);
+    return ok({ id }, 'Đã cập nhật khu vực giao hàng');
+  }
+  const deliveryStatusMatch = route.match(/^\/admin\/delivery-areas\/(\d+)\/status$/);
+  if (deliveryStatusMatch && method === 'PATCH') {
+    const id = Number(deliveryStatusMatch[1]), areas = allDeliveryAreas();
+    const area = areas.find((item) => Number(item.id) === id), status = Number(body.ho_tro);
+    if (!area) return fail(404, 'Không tìm thấy khu vực giao hàng');
+    if (![0, 1].includes(status)) return fail(422, 'ho_tro phải là 0 hoặc 1');
+    area.ho_tro = status;
+    store.set('deliveryAreas', areas);
+    return ok({ id, ho_tro: status }, 'Đã cập nhật trạng thái khu vực giao hàng');
+  }
+  if (route === '/admin/promotions' && method === 'GET') {
+    const list = store.get('apiPromotions', []).filter((item) =>
+      (!params.get('loai') || item.loai === params.get('loai'))
+      && (!params.has('trang_thai') || Number(item.trang_thai) === Number(params.get('trang_thai'))));
+    const page = Math.max(1, Number(params.get('page')) || 1);
+    const perPage = Math.min(50, Math.max(1, Number(params.get('per_page')) || 20));
+    return ok({
+      promotions: list.slice((page - 1) * perPage, page * perPage),
+      pagination: { page, per_page: perPage, total: list.length, total_pages: Math.ceil(list.length / perPage) },
+    });
+  }
+  if (route === '/admin/promotions' && method === 'POST') {
+    const list = store.get('apiPromotions', []);
+    const id = Math.max(0, ...list.map((item) => Number(item.id))) + 1;
+    const promotion = {
+      id,
+      ma_khuyen_mai: String(body.ma_khuyen_mai || ''),
+      ten_chuong_trinh: String(body.ten_chuong_trinh || ''),
+      loai: String(body.loai || ''),
+      phan_tram_giam: Number(body.phan_tram_giam) || 0,
+      so_san_pham: Number(body.so_san_pham) || 10,
+      so_san_pham_da_chon: 0,
+      che_do_chon_sp: Array.isArray(body.san_pham_ids) && body.san_pham_ids.length ? 'THU_CONG' : 'NGAU_NHIEN',
+      ngay_bat_dau: String(body.ngay_bat_dau || ''),
+      ngay_ket_thuc: String(body.ngay_ket_thuc || ''),
+      trang_thai: Number(body.trang_thai) || 0,
+      productIds: [],
+      manualIds: [],
+    };
+    if (!promotion.ma_khuyen_mai || !promotion.ten_chuong_trinh || promotion.loai !== 'THU_SAU'
+      || !/^\d{4}-\d{2}-\d{2}$/.test(promotion.ngay_bat_dau)
+      || !/^\d{4}-\d{2}-\d{2}$/.test(promotion.ngay_ket_thuc)) return fail(422, 'Dữ liệu khuyến mãi không hợp lệ');
+    const selected = [...new Set((body.san_pham_ids || []).map(Number))].filter(Number.isInteger).slice(0, 10);
+    promotion.manualIds = selected;
+    const eligible = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product));
+    const random = eligible.filter((product) => !selected.includes(Number(product.id)))
+      .sort(() => Math.random() - 0.5).slice(0, 10 - selected.length).map((product) => Number(product.id));
+    promotion.productIds = [...selected, ...random];
+    promotion.so_san_pham_da_chon = promotion.productIds.length;
+    store.set('apiPromotions', [...list, promotion]);
+    return ok({ id }, 'Đã tạo khuyến mãi');
+  }
+  const promotionIdMatch = route.match(/^\/admin\/promotions\/(\d+)(?:\/(random-products|status))?$/);
+  if (promotionIdMatch) {
+    const id = Number(promotionIdMatch[1]);
+    const promotions = store.get('apiPromotions', []);
+    const promotion = promotions.find((item) => Number(item.id) === id);
+    if (!promotion) return fail(404, 'Không tìm thấy khuyến mãi');
+    const subroute = promotionIdMatch[2] || '';
+    if (subroute === '' && method === 'GET') {
+      return ok({
+        promotion,
+        products: promotion.productIds.map((productId) => {
+          const product = allProducts().find((item) => Number(item.id) === productId);
+          return product ? {
+            id: productId,
+            ten_san_pham: product.ten_san_pham,
+            la_chon_thu_cong: promotion.manualIds.includes(productId),
+            hop_le: Number(product.so_luong_ton) > 0 && productIsVisible(product),
+          } : null;
+        }).filter(Boolean),
+        warning: null,
+        che_do_chon_sp: promotion.che_do_chon_sp,
+      });
+    }
+    if (subroute === '' && method === 'PUT') {
+      promotion.ma_khuyen_mai = String(body.ma_khuyen_mai || promotion.ma_khuyen_mai);
+      promotion.ten_chuong_trinh = String(body.ten_chuong_trinh || promotion.ten_chuong_trinh);
+      promotion.phan_tram_giam = Number(body.phan_tram_giam) || promotion.phan_tram_giam;
+      promotion.ngay_bat_dau = String(body.ngay_bat_dau || promotion.ngay_bat_dau);
+      promotion.ngay_ket_thuc = String(body.ngay_ket_thuc || promotion.ngay_ket_thuc);
+      promotion.trang_thai = Number(body.trang_thai) || 0;
+      promotion.manualIds = [...new Set((body.san_pham_ids || []).map(Number))].filter(Number.isInteger).slice(0, 10);
+      const eligible = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product));
+      const random = eligible.filter((product) => !promotion.manualIds.includes(Number(product.id)))
+        .sort(() => Math.random() - 0.5).slice(0, 10 - promotion.manualIds.length).map((product) => Number(product.id));
+      promotion.productIds = [...promotion.manualIds, ...random];
+      promotion.so_san_pham_da_chon = promotion.productIds.length;
+      store.set('apiPromotions', promotions);
+      return ok({ id }, 'Đã cập nhật khuyến mãi');
+    }
+    if (subroute === 'random-products' && method === 'POST') {
+      promotion.manualIds = [];
+      promotion.productIds = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product))
+        .sort(() => Math.random() - 0.5).slice(0, 10).map((product) => Number(product.id));
+      promotion.so_san_pham_da_chon = promotion.productIds.length;
+      promotion.che_do_chon_sp = 'NGAU_NHIEN';
+      store.set('apiPromotions', promotions);
+      return ok({ id, products: promotion.productIds.map((productId) => ({ id: productId })) }, 'Đã bốc lại sản phẩm ngẫu nhiên');
+    }
+    if (subroute === 'status' && method === 'PATCH') {
+      const status = Number(body.trang_thai);
+      if (![0, 1].includes(status)) return fail(422, 'trang_thai chỉ nhận 0 hoặc 1');
+      promotion.trang_thai = status;
+      store.set('apiPromotions', promotions);
+      return ok({ id, trang_thai: status }, 'Đã cập nhật trạng thái khuyến mãi');
+    }
+  }
+  if (route === '/admin/stock-history' && method === 'GET') {
+    const history = store.get('stockHistory', []);
+    const page = Math.max(1, Number(params.get('page')) || 1);
+    const perPage = Math.min(50, Math.max(1, Number(params.get('per_page')) || 20));
+    return ok({
+      history: history.slice((page - 1) * perPage, page * perPage),
+      pagination: { page, per_page: perPage, total: history.length, total_pages: Math.ceil(history.length / perPage) },
+    });
+  }
+  if (route === '/admin/batches' && method === 'GET') {
+    const days = Number(params.get('expiring_within_days')) || 0;
+    const batches = (store.get('stockBatches', null) || nearExpiryProducts().map((product, index) => ({
+      id: index + 1,
+      san_pham_id: Number(product.id),
+      ten_san_pham: product.ten_san_pham,
+      han_su_dung: product.hsd,
+      so_luong_nhap: Number(product.so_luong_ton) || 10,
+      so_luong_con: Number(product.so_luong_ton) || 10,
+    }))).filter((batch) => {
+      if (params.get('expired') === '1') return batch.han_su_dung < new Date().toISOString().slice(0, 10);
+      if (days) {
+        const until = new Date();
+        until.setDate(until.getDate() + days);
+        return batch.han_su_dung >= new Date().toISOString().slice(0, 10)
+          && batch.han_su_dung <= until.toISOString().slice(0, 10);
+      }
+      return Number(batch.so_luong_con) > 0;
+    });
+    return ok({ batches });
+  }
+  if (route === '/admin/stock-receipts' && method === 'GET') {
+    const receipts = store.get('stockReceipts', []);
+    return ok({ receipts, pagination: { page: 1, per_page: 20, total: receipts.length, total_pages: receipts.length ? 1 : 0 } });
+  }
+  if (route === '/admin/stock-receipts' && method === 'POST') {
+    const receipt = body || {};
+    if (!Array.isArray(receipt.chi_tiet) || !receipt.chi_tiet.length) return fail(422, 'Phiếu nhập cần có ít nhất một dòng hàng');
+    const products = allProducts();
+    const history = store.get('stockHistory', []);
+    const batches = store.get('stockBatches', []);
+    for (const [index, line] of receipt.chi_tiet.entries()) {
+      const product = products.find((item) => Number(item.id) === Number(line.san_pham_id));
+      if (!product || !Number.isInteger(Number(line.so_luong)) || Number(line.so_luong) < 1
+        || !Number.isInteger(Number(line.gia_nhap)) || Number(line.gia_nhap) < 0
+        || !line.han_su_dung || !String(line.so_lo || '').trim()) {
+        return fail(422, 'Dữ liệu dòng hàng không hợp lệ', { [`chi_tiet[${index}]`]: 'Kiểm tra lại dòng hàng' });
+      }
+      product.so_luong_ton = Number(product.so_luong_ton) + Number(line.so_luong);
+      const id = Date.now() + index;
+      batches.push({
+        id,
+        san_pham_id: Number(product.id),
+        ten_san_pham: product.ten_san_pham,
+        so_lo: String(line.so_lo),
+        han_su_dung: String(line.han_su_dung),
+        so_luong_nhap: Number(line.so_luong),
+        so_luong_con: Number(line.so_luong),
+      });
+      history.unshift({
+        id,
+        san_pham_id: Number(product.id),
+        ten_san_pham: product.ten_san_pham,
+        loai_giao_dich: 'NHAP_KHO',
+        so_luong_thay_doi: Number(line.so_luong),
+        ton_sau_giao_dich: Number(product.so_luong_ton),
+        tham_chieu_id: id,
+        ngay_tao: new Date().toISOString(),
+      });
+    }
+    store.set('products', products);
+    store.set('stockBatches', batches);
+    store.set('stockHistory', history);
+    const receipts = store.get('stockReceipts', []);
+    const id = Date.now();
+    receipts.unshift({ id, ma_phieu: `PN${id}`, admin_id: 1, ngay_nhap: receipt.ngay_nhap, nha_cung_cap: receipt.nha_cung_cap || null, tong_tien_nhap: receipt.chi_tiet.reduce((sum, line) => sum + Number(line.so_luong) * Number(line.gia_nhap), 0), ghi_chu: receipt.ghi_chu || null, trang_thai: 'HOAN_THANH', so_dong: receipt.chi_tiet.length });
+    store.set('stockReceipts', receipts);
+    return ok({ id, ma_phieu: `PN${id}`, tong_tien_nhap: receipts[0].tong_tien_nhap }, 'Đã tạo phiếu nhập kho');
+  }
   if (route === '/admin/promotions/friday' && method === 'GET') return ok(fridayProgram() || { id: 'friday-sale', enabled: true, productIds: [] });
   if (route === '/admin/promotions/friday' && method === 'PUT') {
     const promo = saveFridayProgram({ id: 'friday-sale', name: 'Siêu sale Thứ 6', enabled: Boolean(body.enabled), productIds: [...new Set(body.productIds || [])].slice(0, 10) });

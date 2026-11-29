@@ -1,19 +1,21 @@
 // header.js - topbar + header sticky + thanh danh mục. Dùng: mountHeader(document.getElementById('site-header'))
 import { CONFIG } from '../core/config.js';
 import { api, ApiError } from '../core/api.js';
+import { getCart } from '../core/cart.js';
+import { getProducts } from '../core/catalog.js';
 import { escapeHtml, debounce, toast } from '../core/ui.js';
 import { formatVnd } from '../core/format.js';
 import { initCategoryMenu, toggleCategoryMenu } from './category-menu.js';
 import { mountDeliveryModal, openDeliveryModal } from './delivery-modal.js';
-
-const S = CONFIG.STORE_INFO;
+import { getStoreInfo } from '../core/store-info.js';
 
 export async function mountHeader(host) {
+  const store = await getStoreInfo();
   host.className = 'site-header-wrap';
   host.innerHTML = `
   <div class="topbar"><div class="ms-container">
     <span>Giao hàng nội thành Đồng Hới. Miễn phí đơn từ ${formatVnd(CONFIG.FREESHIP_FROM)}</span>
-    <span>Mở cửa ${escapeHtml(S.hours)}${S.hotline ? ` · Hotline ${escapeHtml(S.hotline)}` : ''}</span>
+    ${store.hours || store.hotline ? `<span>${store.hours ? `Mở cửa ${escapeHtml(store.hours)}` : ''}${store.hours && store.hotline ? ' · ' : ''}${store.hotline ? `Hotline ${escapeHtml(store.hotline)}` : ''}</span>` : ''}
   </div></div>
   <header class="site-header">
     <div class="ms-container site-header__main">
@@ -34,9 +36,9 @@ export async function mountHeader(host) {
     </div>
     <div class="catbar"><div class="ms-container">
       <button class="catbar__btn" id="cat-btn" type="button" aria-controls="catmenu-dialog" aria-expanded="false"><i class="bi bi-list" aria-hidden="true"></i>Danh mục sản phẩm</button>
-      <a class="catbar__link catbar__link--sale" href="index.html#sale-thu-6">Siêu sale Thứ 6</a>
+      <a class="catbar__link catbar__link--sale" href="sieu-sale-thu-6.html">Siêu sale Thứ 6</a>
       <a class="catbar__link catbar__link--exp" href="can-han.html">Cận hạn giảm 50%</a>
-      <a class="catbar__link" href="ban-chay.html">Bán chạy</a>
+      ${CONFIG.FEATURES.bestSellers && !CONFIG.LIVE.catalog ? '<a class="catbar__link" href="ban-chay.html">Bán chạy</a>' : ''}
     </div></div>
   </header>`;
   initCategoryMenu(host.querySelector('.site-header'));
@@ -46,6 +48,14 @@ export async function mountHeader(host) {
   setupSearch(host.querySelector('.search'));
   document.addEventListener('ms:cart', (e) => setCartCount(e.detail.count));
   await Promise.all([renderAuth(host.querySelector('#hdr-auth')), refreshCartCount()]);
+  const currentUrl = new URL(location.href);
+  if (!currentUrl.searchParams.has('cart_merge_adjusted')) return;
+  const adjustedCount = Number(currentUrl.searchParams.get('cart_merge_adjusted'));
+  currentUrl.searchParams.delete('cart_merge_adjusted');
+  if (adjustedCount > 0) {
+    toast(`Đã điều chỉnh giỏ hàng cho ${adjustedCount} sản phẩm theo tồn kho.`, 'info');
+  }
+  history.replaceState(null, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
 }
 
 export function setCartCount(n) {
@@ -56,7 +66,11 @@ export function setCartCount(n) {
   document.querySelectorAll('[data-cart-badge]').forEach((b) => { b.textContent = n > 99 ? '99+' : n; b.hidden = !n; });
 }
 export async function refreshCartCount() {
-  try { setCartCount((await api.get('/cart')).count || 0); } catch { /* giữ nguyên */ }
+  try { setCartCount((await getCart()).count || 0); }
+  catch (error) {
+    if (error instanceof ApiError && error.status === 403) return;
+    toast(error.message || 'Không thể cập nhật số lượng giỏ hàng.', 'error');
+  }
 }
 
 async function renderAuth(el) {
@@ -101,9 +115,9 @@ function setupSearch(form) {
     const q = input.value.trim();
     if (q.length < 1) return hide();
     try {
-      const { items } = await api.get(`/products?q=${encodeURIComponent(q)}&per_page=6`);
-      list.innerHTML = items.length
-        ? items.slice(0, 6).map((p) => `<li><a href="chi-tiet-san-pham.html?id=${p.id}"><span>${escapeHtml(p.ten_san_pham)}</span><b>${formatVnd(p.gia_hieu_luc ?? p.gia_ban)}</b></a></li>`).join('')
+      const { products } = await getProducts(new URLSearchParams({ q, per_page: '6' }));
+      list.innerHTML = products.length
+        ? products.slice(0, 6).map((p) => `<li><a href="chi-tiet-san-pham.html?id=${p.id}"><span>${escapeHtml(p.ten_san_pham || p.ten)}</span><b>${formatVnd(p.gia_ban_hieu_luc ?? p.gia_hieu_luc ?? p.gia_ban ?? p.gia)}</b></a></li>`).join('')
         : '<li class="search__empty">Không tìm thấy sản phẩm phù hợp</li>';
       list.hidden = false; input.setAttribute('aria-expanded', 'true');
     } catch { hide(); }

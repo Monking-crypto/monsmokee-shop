@@ -4,11 +4,24 @@ const projectPath = frontendPath >= 0 ? location.pathname.slice(0, frontendPath)
 
 export const CONFIG = {
   // Backend dev (cùng origin Apache để dùng PHP Session cookie)
-  API_BASE: `${projectPath}/backend/public/api`,
-  // true: dùng dữ liệu mẫu trong mock.js (xem giao diện khi backend chưa xong). Đổi thành false khi backend sẵn sàng.
+  API_BASE: `${location.origin}${projectPath}/backend/public/api`,
+  // Routes without an explicit LIVE feature mapping use the local mock when this is true.
   USE_MOCK: true,
-  // Auth uses the backend session API while catalog and cart remain mocked.
+  // Customer and Admin sessions use PHP session endpoints.
   USE_AUTH_MOCK: false,
+  LIVE: {
+    catalog: true,
+    promotions: true,
+    store: true,
+    shipping: true,
+    cart: true,
+    adminInventory: true,
+    adminPromotions: true,
+    adminDeliveryAreas: true,
+  },
+  FEATURES: {
+    bestSellers: true,
+  },
   STORE_INFO: {
     name: 'MON SMOKEE',
     address: '', // ĐIỀN SAU
