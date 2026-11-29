@@ -35,7 +35,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - Mật khẩu đăng ký phải có tối thiểu 8 ký tự, ít nhất một chữ thường và một chữ số. Mật khẩu đăng nhập chỉ cần không rỗng; quy tắc độ mạnh không áp dụng khi đăng nhập.
 - OTP gồm 6 chữ số, hiệu lực 5 phút, dùng một lần; tối đa 5 lần nhập sai. Có thể yêu cầu gửi lại sau 60 giây; tối đa 5 lần gửi trong một giờ cho email/mục đích và IP.
 - OTP không có trong response. Với `MAIL_DRIVER=log`, xem thư thử trong `backend/storage/mail_outbox/`.
-- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
+- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Với response có thao tác gửi sau response, backend tắt `zlib.output_compression` và yêu cầu Apache `no-gzip` để `mod_deflate` không giữ kết nối/chờ callback hoàn tất; các response API khác không bị ảnh hưởng. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
 - Đăng nhập Admin cũng có hai bước: `admin/auth/login` gửi OTP tới email lấy từ tài khoản trong CSDL, sau đó `admin/auth/verify-otp` hoàn tất đăng nhập. Request không nhận email Admin.
 
 ## 1. Lấy CSRF token
@@ -1392,3 +1392,50 @@ Yêu cầu đúng vai trò đang đăng nhập; Admin phải hoàn thành OTP. C
 Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ thường và chữ số; phải khác mật khẩu hiện tại và khớp xác nhận. Body dùng `mat_khau_hien_tai`, `mat_khau_moi`, `xac_nhan_mat_khau_moi`. Mỗi lỗi validation trả trong `errors` theo đúng tên ô: `mat_khau_hien_tai` cho thiếu/sai mật khẩu hiện tại; `mat_khau_moi` cho mật khẩu yếu hoặc trùng mật khẩu hiện tại; `xac_nhan_mat_khau_moi` cho thiếu hoặc xác nhận không khớp. Có thể trả nhiều lỗi trường cùng lúc. Mật khẩu hiện tại sai trả `422` (không phải `401`). Sau tối đa 5 lần nhập sai trong 15 phút theo tài khoản, lần tiếp theo trả `429` và `errors.retry_after`. Đổi thành công trả `200`, `data: null`; server băm mật khẩu, tái tạo session ID và vô hiệu hóa reset ticket/OTP quên mật khẩu còn hiệu lực. Response không chứa mật khẩu hoặc hash.
 
 Lỗi chung: `422` dữ liệu/mật khẩu không hợp lệ; `401` chưa đăng nhập hoặc Admin đang chờ OTP; `403` Customer gọi route Admin hoặc CSRF sai; `429` vượt giới hạn mật khẩu hiện tại.
+
+## 28. Admin xử lý đơn hàng và xuất kho
+
+Tất cả route dưới đây yêu cầu Admin đã xác thực OTP; các route `PATCH` cần CSRF header. Mọi thay đổi trạng thái và kho được thực hiện trong transaction, lỗi SQL không được trả ra response.
+
+### `GET /api/admin/orders`
+
+Danh sách đơn mới nhất trước, phân trang bằng `page` (mặc định 1) và `per_page` (mặc định 20, tối đa 50). Lọc tùy chọn:
+
+- `trang_thai`: `CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`.
+- `hinh_thuc_nhan`: `GIAO_HANG` hoặc `CLICK_COLLECT`.
+- `tu_ngay`, `den_ngay`: `YYYY-MM-DD`, tính cả hai ngày.
+- `q`: tìm mã đơn, tên/SĐT người nhận hoặc tên/SĐT tài khoản khách.
+
+Trả `data.orders` và `data.pagination`. Tham số lọc không hợp lệ trả `422` với lỗi theo trường.
+
+### `GET /api/admin/orders/{id}`
+
+Trả `data.order`: thông tin khách và người nhận, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, các dòng hàng với giá snapshot, giảm giá/phí ship/tổng, phương thức thanh toán, lịch sử trạng thái và các lô/số lượng đã phân bổ khi xuất kho. Đơn không tồn tại trả `404`, `errors.code = ORDER_NOT_FOUND`.
+
+### `GET /api/admin/orders/summary`
+
+Trả số đơn theo từng trạng thái và tổng thanh toán các đơn `THANH_CONG` hoàn tất trong ngày (theo múi giờ cấu hình `Asia/Ho_Chi_Minh`).
+
+### `PATCH /api/admin/orders/{id}/confirm`
+
+Body rỗng. Chỉ xác nhận đơn `CHO_XU_LY`. Trong một transaction khóa đơn, sản phẩm và lô; bỏ qua lô đã hết hạn, trừ FEFO theo hạn gần nhất trước, ghi `don_hang_lo_hang`, lịch sử kho `BAN_HANG`, lịch sử đơn và thời điểm/người xác nhận. Giao hàng chuyển sang `DANG_GIAO`, Click & Collect chuyển sang `CHO_LAY_HANG`. Tồn kho chỉ bị trừ tại bước này.
+
+Thành công `200`. Thiếu tồn trả `409`, `errors.code = INSUFFICIENT_STOCK`, `errors.san_pham_thieu` là danh sách `{san_pham_id, ten_san_pham, can, con}`; toàn bộ giao dịch rollback. Xác nhận lặp hoặc trạng thái không hợp lệ trả `409`, `errors.code = ORDER_INVALID_TRANSITION` và `trang_thai_hien_tai`. Không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
+
+### `PATCH /api/admin/orders/{id}/complete`
+
+Body rỗng. Chỉ đơn đã xác nhận (`DANG_GIAO` hoặc `CHO_LAY_HANG`) mới hoàn tất; cập nhật `ngay_hoan_thanh`, người xử lý và lịch sử. Thành công `200`; trạng thái khác trả `409 ORDER_INVALID_TRANSITION`.
+
+### `PATCH /api/admin/orders/{id}/cancel`
+
+Body:
+
+```json
+{"ly_do": "{{cancel_reason}}"}
+```
+
+Lý do sau trim bắt buộc, tối đa 255 ký tự; thiếu/sai trả `422` với `errors.ly_do`. Đơn `THANH_CONG` hoặc `DA_HUY` không hủy lại được (`409 ORDER_INVALID_TRANSITION`). Nếu kho đã trừ, API khóa và hoàn đúng từng lô theo `don_hang_lo_hang`, cập nhật tồn sản phẩm, ghi lịch sử kho `HUY_DON` và lịch sử đơn trong cùng transaction. Thành công `200`; không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
+
+### Tự hủy Click & Collect
+
+`php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.

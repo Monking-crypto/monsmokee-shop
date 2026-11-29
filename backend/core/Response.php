@@ -25,6 +25,10 @@ final class Response
             'errors' => $errors,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (self::$afterResponseCallbacks !== []) {
+            if (function_exists('apache_setenv')) {
+                apache_setenv('no-gzip', '1');
+            }
+            ini_set('zlib.output_compression', '0');
             ignore_user_abort(true);
             header('Connection: close');
             header('Content-Length: ' . strlen($json));

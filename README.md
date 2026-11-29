@@ -36,7 +36,7 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
    4. `database/seed_khu_vuc.sql` (sau migration `006_delivery_area_unique.sql`)
    5. `database/seed_demo.sql` (tùy chọn, dữ liệu dựng giao diện)
 
-   Migration `001_otp_dang_nhap_admin.sql` thêm mục đích đăng nhập Admin; `002_danh_muc_trang_thai.sql` thêm cờ ẩn/hiện danh mục; `003_stock_receipts.sql` thêm thông tin phiếu nhập và số lô; `004_promotion_pinned_products.sql` phân biệt sản phẩm ghim/ngẫu nhiên; `005_password_reset_tickets.sql` thêm vé đặt lại mật khẩu; `006_delivery_area_unique.sql` chống trùng khu vực giao hàng; `007_inventory_adjustment_and_batch_dates.sql` bảo đảm ngưỡng tồn tối thiểu và cho phép lô cũ chưa có ngày sản xuất/hạn dùng; `008_checkout_orders.sql` thêm hình thức nhận hàng, phương thức thanh toán, snapshot địa chỉ/dòng hàng, lịch sử trạng thái và khóa idempotency cho đặt đơn. Các migration có thể chạy lại an toàn. Với CSDL mới, chạy migration sau schema/seed cơ sở và trước `seed_khu_vuc.sql`; với CSDL đã tồn tại, chọn database `monsmokee` trong phpMyAdmin, mở tab **SQL** và chạy migration lần lượt theo tên. Sau migration 006, có thể nạp lại `database/seed_khu_vuc.sql` trong phpMyAdmin để thêm/cập nhật khoảng cách và trạng thái theo địa chỉ duy nhất. Seed này dùng upsert, không xóa các khu vực khác hoặc các bản ghi cũ có tên khác. **Lưu ý:** `schema.sql` có lệnh xóa và tạo lại database `monsmokee`; không import vào database đang có dữ liệu cần giữ.
+   Migration `001_otp_dang_nhap_admin.sql` thêm mục đích đăng nhập Admin; `002_danh_muc_trang_thai.sql` thêm cờ ẩn/hiện danh mục; `003_stock_receipts.sql` thêm thông tin phiếu nhập và số lô; `004_promotion_pinned_products.sql` phân biệt sản phẩm ghim/ngẫu nhiên; `005_password_reset_tickets.sql` thêm vé đặt lại mật khẩu; `006_delivery_area_unique.sql` chống trùng khu vực giao hàng; `007_inventory_adjustment_and_batch_dates.sql` bảo đảm ngưỡng tồn tối thiểu và cho phép lô cũ chưa có ngày sản xuất/hạn dùng; `008_checkout_orders.sql` thêm hình thức nhận hàng, phương thức thanh toán, snapshot địa chỉ/dòng hàng, lịch sử trạng thái và khóa idempotency cho đặt đơn; `009_admin_order_processing.sql` thêm thời điểm/người xử lý đơn và liên kết phân bổ từng dòng đơn với lô đã trừ để hoàn kho chính xác. Các migration có thể chạy lại an toàn. Với CSDL mới, chạy migration sau schema/seed cơ sở và trước `seed_khu_vuc.sql`; với CSDL đã tồn tại, chọn database `monsmokee` trong phpMyAdmin, mở tab **SQL** và chạy migration lần lượt theo tên. Sau migration 006, có thể nạp lại `database/seed_khu_vuc.sql` trong phpMyAdmin để thêm/cập nhật khoảng cách và trạng thái theo địa chỉ duy nhất. Seed này dùng upsert, không xóa các khu vực khác hoặc các bản ghi cũ có tên khác. **Lưu ý:** `schema.sql` có lệnh xóa và tạo lại database `monsmokee`; không import vào database đang có dữ liệu cần giữ.
 
    Với database đang chạy, hãy tự cập nhật từng khu vực hiện có bằng giao diện Admin > Khu vực giao hàng: sửa khoảng cách/trạng thái theo bảng mới và tắt các khu vực không còn phục vụ. Không import lại `schema.sql`; seed upsert không tự loại bỏ các bản ghi khu vực cũ có tên khác.
 6. Từ thư mục gốc dự án, chạy `php database/seed_admin.php`. Script tạo/cập nhật Admin từ `ADMIN_*` trong `backend/.env`; mật khẩu được băm bcrypt trước khi lưu.
@@ -50,7 +50,7 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
 
 Mặc định OTP dùng `MAIL_DRIVER=log`, mã OTP nằm trong `backend/storage/mail_outbox/*.txt` và `backend/storage/logs/otp.log`.
 
-Các API OTP trả response trước khi gửi thư để không chờ SMTP. HTTP 200 nghĩa là yêu cầu OTP đã được lưu và chấp nhận; email có thể tới sau. Nếu chưa nhận được email, người dùng có thể gửi lại sau cooldown 60 giây. Lỗi gửi được ghi bằng mã `OTP_SEND_FAILED`, không kèm OTP, email đầy đủ hoặc chi tiết SMTP; OTP đã lưu vẫn còn hiệu lực.
+Các API OTP trả response trước khi gửi thư để không chờ SMTP. Với response có tác vụ gửi sau response, PHP tắt `zlib.output_compression` và đặt `no-gzip` cho request Apache để `mod_deflate` không giữ kết nối/chờ thao tác gửi hoàn tất; các API khác vẫn dùng cấu hình nén thông thường. HTTP 200 nghĩa là yêu cầu OTP đã được lưu và chấp nhận; email có thể tới sau. Nếu chưa nhận được email, người dùng có thể gửi lại sau cooldown 60 giây. Lỗi gửi được ghi bằng mã `OTP_SEND_FAILED`, không kèm OTP, email đầy đủ hoặc chi tiết SMTP; OTP đã lưu vẫn còn hiệu lực.
 
 ## Gửi OTP thật bằng Gmail SMTP
 
@@ -79,6 +79,32 @@ Các API OTP trả response trước khi gửi thư để không chờ SMTP. HTT
 Lệnh kiểm tra gửi thư chỉ xác nhận cấu hình SMTP; nó không tạo tài khoản hay OTP trong CSDL.
 
 Không có tài khoản hoặc mật khẩu Admin mặc định; hãy dùng thông tin riêng và không tái sử dụng mật khẩu cá nhân.
+
+## Tự hủy đơn Click & Collect quá hạn
+
+Chạy thử không ghi dữ liệu:
+
+```text
+php backend/scripts/auto_cancel_click_collect.php --dry-run
+```
+
+Chạy thực tế:
+
+```text
+php backend/scripts/auto_cancel_click_collect.php
+```
+
+Script chỉ chạy được từ PHP CLI. Thời hạn lấy từ `click_collect.auto_cancel_hours` trong `backend/config/business.php` (mặc định 48 giờ sau lịch hẹn); khi hủy đơn đã xuất kho, script hoàn lại đúng các lô. Để tự động chạy trên Windows, tạo task trong **Task Scheduler** (không tự tạo lịch):
+
+1. **Create Task** → chọn tài khoản hệ thống/vận hành có quyền đọc dự án và truy cập CSDL; bật **Run whether user is logged on or not**.
+2. Trigger: lặp mỗi giờ (hoặc theo lịch vận hành mong muốn).
+3. Action **Start a program**:
+   - Program: `C:\xampp\php\php.exe`
+   - Arguments: `C:\xampp\htdocs\monsmokee\backend\scripts\auto_cancel_click_collect.php`
+   - Start in: `C:\xampp\htdocs\monsmokee`
+4. Trước khi bật task thực tế, chạy thủ công với `--dry-run`, xác nhận số lượng phù hợp và kiểm tra task chạy dưới đúng tài khoản Windows.
+
+Không tạo task bằng URL web; không truyền bí mật qua command-line arguments. Script chỉ in số đơn đã xử lý và không in chi tiết kết nối CSDL.
 
 ## Khôi phục tài khoản Admin
 

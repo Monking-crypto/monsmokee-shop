@@ -46,6 +46,9 @@ $promotionAdminController = new App\Controllers\Admin\PromotionAdminController(
     $adminBusinessConfig
 );
 $deliveryAreaAdminController = new App\Controllers\Admin\DeliveryAreaAdminController($adminDatabase);
+$orderAdminController = new App\Controllers\Admin\OrderAdminController(
+    new App\Services\OrderAdminService($adminDatabase, $adminBusinessConfig)
+);
 $requireVerifiedAdmin = static fn(Request $request): bool =>
     App\Middleware\AdminMiddleware::handle($request);
 $requireAdminCsrf = static fn(Request $request): bool =>
@@ -207,6 +210,36 @@ $router->get(
 $router->post(
     '/api/admin/inventory/adjust',
     [$stockAdminController, 'adjust'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->get(
+    '/api/admin/orders',
+    [$orderAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/orders/summary',
+    [$orderAdminController, 'summary'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/orders/{id}',
+    [$orderAdminController, 'show'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/orders/{id}/confirm',
+    [$orderAdminController, 'confirm'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/orders/{id}/complete',
+    [$orderAdminController, 'complete'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/orders/{id}/cancel',
+    [$orderAdminController, 'cancel'],
     [$requireVerifiedAdmin, $requireAdminCsrf]
 );
 $router->get(

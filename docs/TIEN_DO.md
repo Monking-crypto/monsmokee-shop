@@ -21,16 +21,16 @@ Cập nhật: 29/11/2026
 - Bước 14G: script CLI khôi phục tài khoản Admin để đặt lại mật khẩu, đổi email/SĐT, mở khóa và liệt kê; có xác thực đầu vào và audit log không chứa mật khẩu.
 - Bước 14H: xóa danh mục chỉ khi không còn sản phẩm; rà soát xóa sản phẩm theo lô/đơn hàng/giỏ hàng/lịch sử kho, trả 409 khi còn tham chiếu lịch sử và giữ chức năng ẩn riêng.
 - Bước 15B: cập nhật seed khu vực theo khoảng cách/trạng thái được cung cấp, upsert theo ràng buộc unique; cấu hình địa chỉ, giờ mở cửa và hai khung Click & Collect. Hotline cấu hình tùy chọn qua `STORE_HOTLINE`, chuẩn hóa an toàn và trả null nếu thiếu/sai định dạng; database khu vực đang chạy phải cập nhật thủ công qua Admin > Khu vực giao hàng.
-- Bước 14I: đo thời gian các giai đoạn SMTP không ghi thông tin nhạy cảm; gom các recipient Admin thành một thư, đặt timeout 10 giây và gửi OTP sau khi API response đóng. SMTP lỗi ghi `OTP_SEND_FAILED`, giữ OTP đã lưu và cho phép gửi lại sau cooldown 60 giây.
+- Bước 14I: đo thời gian các giai đoạn SMTP không ghi thông tin nhạy cảm; gom các recipient Admin thành một thư, đặt timeout 10 giây và gửi OTP sau khi API response đóng. Đã xác nhận `mod_deflate` nén response API dạng gzip theo kiểu chunked khiến curl chờ callback 3 giây; response có tác vụ sau response nay tắt zlib output compression và Apache `no-gzip`. Kiểm tra curl bằng sender giả chậm 3 giây: gzip/identity đều hoàn tất dưới 1 giây. SMTP lỗi ghi `OTP_SEND_FAILED`, giữ OTP đã lưu và cho phép gửi lại sau cooldown 60 giây.
 - Rà soát logout: `/api/auth/logout` và alias `/api/admin/auth/logout` idempotent; CSRF cần khi session còn dữ liệu, session thiếu/hết hạn/pending OTP vẫn được dọn và trả 200; DB cart Customer được giữ lại.
 - Bước 16B / UC04: `POST /api/checkout/preview` và `POST /api/orders`; tính giá/ship phía server, kiểm tra tồn và địa chỉ/lịch hẹn, lưu snapshot + lịch sử trạng thái trong transaction, chống gửi trùng 10 phút, xóa giỏ sau khi tạo đơn; chưa trừ kho.
+- Bước 17A / UC08: Admin xem danh sách/chi tiết/tổng quan đơn; xác nhận đơn khóa đơn/sản phẩm/lô, trừ FEFO và ghi phân bổ theo dòng đơn; hoàn tất chỉ sau xác nhận; hủy hoàn kho đúng lô; migration 009 thêm metadata xử lý và bảng liên kết đơn-lô. Script CLI tự hủy Click & Collect quá hạn có `--dry-run`; Task Scheduler chỉ được hướng dẫn, chưa tự đặt lịch.
 
 ## Còn lại
 
 - Rà soát bảo mật toàn bộ API và bộ lọc truy cập.
 - Tạo lệnh cài đặt CSDL một lần: database/install.php.
-- Admin xử lý đơn: xác nhận, giao hàng, hoàn thành, hủy và trừ kho.
-- Cron: tự hủy Click & Collect quá hạn và quét giảm cận hạn.
+- Cron quét giảm cận hạn.
 - Thống kê: doanh thu, đơn hàng, tồn kho và sản phẩm bán chạy.
 - Xem lịch sử đơn hàng và trạng thái cho Customer.
 - Đánh giá sản phẩm sau đơn hàng.

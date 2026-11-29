@@ -4,7 +4,8 @@
 # Với mỗi POST/PUT/PATCH/DELETE có session, lấy CSRF mới bằng GET /api/csrf ngay trước
 # khi gửi. Các ca logout không session hoặc cố ý thiếu/sai CSRF được ghi chú riêng.
 # Các giá trị nhạy cảm được hỏi bằng # @prompt ngay trước request cần chúng.
-# API gửi OTP trả response trước khi thư được gửi; kiểm tra outbox/log khi dùng MAIL_DRIVER=log,
+# API gửi OTP trả response trước khi thư được gửi; response này không nén gzip để tránh mod_deflate đệm.
+# Kiểm tra outbox/log khi dùng MAIL_DRIVER=log,
 # và chỉ gửi lại sau cooldown 60 giây nếu email chưa tới.
 ### Giá trị cá nhân/test: chỉ giá trị không nhạy cảm; không điền thông tin thật
 @customerName = Test Customer
@@ -28,6 +29,13 @@
 @orderExpectedTotal =
 @clickCollectAppointment =
 @orderIdempotencyKey =
+@adminOrderId =
+@adminOrderStatus =
+@adminOrderType =
+@adminOrderFromDate =
+@adminOrderToDate =
+@adminOrderSearch =
+@orderCancelReason = Kiểm thử hủy đơn
 @nearExpiryProductId =
 @searchTerm = sua
 @newCategoryName =
@@ -865,6 +873,47 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 ### Admin: xóa chương trình kiểm thử chưa được dùng trong đơn hàng
 DELETE http://localhost/monsmokee/backend/public/api/admin/promotions/{{createFridayPromotion.response.body.data.id}}
 X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
+
+### 17A Admin: tổng quan số đơn theo trạng thái và tổng hoàn tất hôm nay
+GET http://localhost/monsmokee/backend/public/api/admin/orders/summary
+
+### 17A Admin: danh sách mới nhất; bộ lọc có thể để trống
+GET http://localhost/monsmokee/backend/public/api/admin/orders?page=1&per_page=20&trang_thai={{adminOrderStatus}}&hinh_thuc_nhan={{adminOrderType}}&tu_ngay={{adminOrderFromDate}}&den_ngay={{adminOrderToDate}}&q={{adminOrderSearch}}
+
+### 17A Admin: chi tiết đơn và lô đã trừ (điền adminOrderId)
+GET http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}
+
+### 17A Admin: xác nhận đơn, chỉ trừ kho nếu đủ tồn
+# @name csrfOrderConfirm
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+PATCH http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}/confirm
+Content-Type: application/json
+X-CSRF-Token: {{csrfOrderConfirm.response.body.data.csrf_token}}
+
+{}
+
+### 17A Admin: hoàn tất đơn đã xác nhận
+# @name csrfOrderComplete
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+PATCH http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}/complete
+Content-Type: application/json
+X-CSRF-Token: {{csrfOrderComplete.response.body.data.csrf_token}}
+
+{}
+
+### 17A Admin: hủy đơn; nếu đã xác nhận thì hoàn kho đúng lô
+# @name csrfOrderCancel
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+PATCH http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}/cancel
+Content-Type: application/json
+X-CSRF-Token: {{csrfOrderCancel.response.body.data.csrf_token}}
+
+{
+  "ly_do": "{{orderCancelReason}}"
+}
 
 ### Dùng lại OTP sau khi pending bị xóa - 401
 # @prompt adminOtp Nhập OTP cũ để kiểm tra bị từ chối

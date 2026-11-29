@@ -175,9 +175,13 @@ CREATE TABLE don_hang (
   ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ngay_cap_nhat DATETIME NULL ON UPDATE CURRENT_TIMESTAMP,
   ngay_hoan_thanh DATETIME NULL,
+  ngay_xac_nhan DATETIME NULL,
+  ngay_huy DATETIME NULL,
+  nguoi_xu_ly_id INT UNSIGNED NULL,
   FOREIGN KEY (user_id) REFERENCES nguoi_dung(id),
   FOREIGN KEY (khuyen_mai_id) REFERENCES khuyen_mai(id),
   FOREIGN KEY (khu_vuc_id) REFERENCES khu_vuc_giao_hang(id),
+  FOREIGN KEY (nguoi_xu_ly_id) REFERENCES nguoi_dung(id) ON DELETE SET NULL,
   INDEX idx_dh_user (user_id, ngay_tao),
   INDEX idx_dh_cron (phuong_thuc_nhan, trang_thai, gio_hen_lay),
   INDEX idx_dh_tt (trang_thai, ngay_tao)
@@ -275,6 +279,20 @@ CREATE TABLE lo_hang (
   FOREIGN KEY (san_pham_id) REFERENCES san_pham(id),
   FOREIGN KEY (chi_tiet_phieu_nhap_id) REFERENCES chi_tiet_phieu_nhap(id),
   INDEX idx_lo_hsd (han_su_dung, so_luong_con)
+) ENGINE=InnoDB;
+
+CREATE TABLE don_hang_lo_hang (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  don_hang_id INT UNSIGNED NOT NULL,
+  chi_tiet_don_hang_id INT UNSIGNED NOT NULL,
+  lo_hang_id INT UNSIGNED NOT NULL,
+  so_luong_tru INT UNSIGNED NOT NULL,
+  ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_dh_lo_dong (chi_tiet_don_hang_id, lo_hang_id),
+  INDEX idx_dh_lo_don (don_hang_id),
+  FOREIGN KEY (don_hang_id) REFERENCES don_hang(id) ON DELETE CASCADE,
+  FOREIGN KEY (chi_tiet_don_hang_id) REFERENCES chi_tiet_don_hang(id) ON DELETE CASCADE,
+  FOREIGN KEY (lo_hang_id) REFERENCES lo_hang(id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE lich_su_kho (
