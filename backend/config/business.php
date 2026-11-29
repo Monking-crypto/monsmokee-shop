@@ -13,6 +13,10 @@ return [
     'open_time' => '07:00',
     'close_time' => '21:30',
     'open_days' => 'Thứ 2 đến Chủ nhật',
+    'open_iso_weekdays' => [1, 2, 3, 4, 5, 6, 7],
+    'province' => 'Quảng Bình',
+    'district' => 'TP. Đồng Hới',
+    'ward' => 'Phường Phú Hải',
     'click_collect_windows' => [
       ['open' => '07:00', 'close' => '12:00'],
       ['open' => '13:00', 'close' => '21:30'],
@@ -39,6 +43,11 @@ return [
     'delivery_min_order' => 50000,
   ],
   'click_collect' => ['auto_cancel_hours' => 48],
+  'orders' => [
+    'idempotency_ttl_seconds' => 600,
+    'max_per_window' => 5,
+    'rate_window_seconds' => 600,
+  ],
   'promotion' => [
     'friday_percent' => 10,
     'friday_product_count' => 10,

@@ -150,8 +150,13 @@ CREATE TABLE don_hang (
   ten_nguoi_nhan VARCHAR(100) NOT NULL,
   sdt_nguoi_nhan CHAR(10) NOT NULL,
   phuong_thuc_nhan ENUM('COD','CLICK_COLLECT') NOT NULL,
+  hinh_thuc_nhan ENUM('GIAO_HANG','CLICK_COLLECT') NOT NULL,
+  phuong_thuc_thanh_toan VARCHAR(20) NOT NULL DEFAULT 'COD',
   trang_thai ENUM('CHO_XU_LY','DANG_GIAO','CHO_LAY_HANG','THANH_CONG','DA_HUY') NOT NULL DEFAULT 'CHO_XU_LY',
   dia_chi_chi_tiet VARCHAR(255) NULL,
+  tinh_snapshot VARCHAR(80) NULL,
+  quan_huyen_snapshot VARCHAR(80) NULL,
+  phuong_xa_snapshot VARCHAR(80) NULL,
   khu_vuc_id INT UNSIGNED NULL,
   khoang_cach_km DECIMAL(4,1) NULL,
   gio_mong_muon_nhan DATETIME NULL,
@@ -178,15 +183,43 @@ CREATE TABLE don_hang (
   INDEX idx_dh_tt (trang_thai, ngay_tao)
 ) ENGINE=InnoDB;
 
+CREATE TABLE lich_su_don_hang (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  don_hang_id INT UNSIGNED NOT NULL,
+  trang_thai_cu ENUM('CHO_XU_LY','DANG_GIAO','CHO_LAY_HANG','THANH_CONG','DA_HUY') NULL,
+  trang_thai_moi ENUM('CHO_XU_LY','DANG_GIAO','CHO_LAY_HANG','THANH_CONG','DA_HUY') NOT NULL,
+  nguoi_dung_id INT UNSIGNED NULL,
+  ghi_chu VARCHAR(255) NULL,
+  ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (don_hang_id) REFERENCES don_hang(id) ON DELETE CASCADE,
+  FOREIGN KEY (nguoi_dung_id) REFERENCES nguoi_dung(id),
+  INDEX idx_lich_su_don_hang (don_hang_id, ngay_tao)
+) ENGINE=InnoDB;
+
+CREATE TABLE don_hang_idempotency (
+  user_id INT UNSIGNED NOT NULL,
+  idempotency_key_hash CHAR(64) NOT NULL,
+  don_hang_id INT UNSIGNED NOT NULL,
+  het_han_luc DATETIME NOT NULL,
+  ngay_tao DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, idempotency_key_hash),
+  UNIQUE KEY uq_don_hang_idempotency_order (don_hang_id),
+  INDEX idx_don_hang_idempotency_expiry (het_han_luc),
+  FOREIGN KEY (user_id) REFERENCES nguoi_dung(id) ON DELETE CASCADE,
+  FOREIGN KEY (don_hang_id) REFERENCES don_hang(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE chi_tiet_don_hang (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   don_hang_id INT UNSIGNED NOT NULL,
   san_pham_id INT UNSIGNED NOT NULL,
   ten_san_pham_luc_dat VARCHAR(200) NOT NULL,
+  don_vi_tinh_luc_dat VARCHAR(50) NULL,
   so_luong INT NOT NULL CHECK (so_luong > 0),
   gia_goc DECIMAL(12,0) NOT NULL,
   phan_tram_giam TINYINT UNSIGNED NOT NULL DEFAULT 0,
   gia_chot DECIMAL(12,0) NOT NULL,
+  thanh_tien DECIMAL(12,0) NULL,
   FOREIGN KEY (don_hang_id) REFERENCES don_hang(id) ON DELETE CASCADE,
   FOREIGN KEY (san_pham_id) REFERENCES san_pham(id)
 ) ENGINE=InnoDB;

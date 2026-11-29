@@ -58,6 +58,21 @@ $locationController = new App\Controllers\Customer\LocationController(
     $shippingService,
     $businessConfig
 );
+$checkoutService = new App\Services\CheckoutService(
+    $database,
+    $promotionService,
+    $shippingService,
+    $businessConfig,
+    new DateTimeZone($appConfig['timezone'])
+);
+$checkoutController = new App\Controllers\Customer\CheckoutController(
+    $checkoutService,
+    new DateTimeZone($appConfig['timezone'])
+);
+$orderController = new App\Controllers\Customer\OrderController(
+    $checkoutService,
+    new DateTimeZone($appConfig['timezone'])
+);
 $profileController = new App\Controllers\Customer\ProfileController(
     new App\Services\ProfileService($database),
     new App\Services\PasswordChangeService($database, $businessConfig)
@@ -101,6 +116,16 @@ $router->post(
     '/api/shipping/quote',
     [$locationController, 'quote'],
     [static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->post(
+    '/api/checkout/preview',
+    [$checkoutController, 'preview'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+);
+$router->post(
+    '/api/orders',
+    [$orderController, 'create'],
+    [$requireCustomer, static fn(Request $request): bool => CsrfMiddleware::handle($request)]
 );
 $router->get('/api/store-info', [$locationController, 'storeInfo']);
 $router->put(

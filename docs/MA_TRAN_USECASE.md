@@ -15,8 +15,8 @@ Trạng thái bên dưới phản ánh phạm vi backend hiện tại; giao di�
 | Bước 15/15B — khu vực giao hàng, phí ship và thông tin cửa hàng | `DeliveryAreaAdminController.php`, `LocationController.php`, `ShippingService.php` | `/api/shipping/areas`, `/api/shipping/quote`, `/api/store-info`, `/api/admin/delivery-areas*` | Hoàn thành backend; seed khu vực theo bảng đã cung cấp, thông tin giờ hoạt động/Click & Collect cập nhật, hotline đọc từ `STORE_HOTLINE` và trả null nếu thiếu/không hợp lệ |
 | Bước 16A / UC02/QT2-3 — giỏ hàng Customer/guest, giá hiệu lực và gộp sau đăng nhập | `CartController.php`, `CartService.php`, `PromotionService.php` | `GET /api/cart`, `/api/cart/items*` | Hoàn thành backend |
 | Bước 14F / UC03/QT6 — hồ sơ và đổi mật khẩu Customer/Admin | `Customer/ProfileController.php`, `Admin/AdminProfileController.php`, `ProfileService.php`, `PasswordChangeService.php` | `GET /api/auth/me`, `PUT /api/profile`, `PATCH /api/profile/password`, `GET/PUT /api/admin/me`, `PATCH /api/admin/me/password` | Hoàn thành backend |
-| UC04/QT8-9 — thanh toán | `CheckoutController.php`, `thanh-toan.html` | `/api/checkout/*` | Chưa làm |
-| UC05/QT10-11 — đơn hàng/đánh giá | `OrderController.php`, `ReviewController.php` | `/api/orders*` | Chưa làm |
+| Bước 16B / UC04/QT8-9 — xem trước checkout và tạo đơn | `CheckoutController.php`, `OrderController.php`, `CheckoutService.php` | `POST /api/checkout/preview`, `POST /api/orders` | Hoàn thành backend; server định giá và báo ship, transaction snapshot, idempotency 10 phút; chưa trừ kho |
+| UC05/QT10-11 — lịch sử đơn hàng và đánh giá | `OrderController.php`, `ReviewController.php` | `/api/orders*`, `/api/reviews*` | Chưa làm |
 | UC06/QT13 — quản lý danh mục | `CategoryAdminController.php` | `/api/admin/categories`, `DELETE /api/admin/categories/{id}` | Hoàn thành backend; chỉ xóa danh mục rỗng, danh mục còn sản phẩm trả 409 |
 | UC07/QT13 — quản lý sản phẩm, ngưỡng tồn, mua kèm và xóa an toàn | `ProductAdminController.php` | `/api/admin/products`, `/api/admin/products/{id}/cross-sell`, `DELETE /api/admin/products/{id}` | Hoàn thành backend; xóa cứng khi chưa có lịch sử, có lịch sử trả 409 và có thể ẩn riêng |
 | UC08/QT14 — quản lý đơn hàng | `OrderAdminController.php` | `/api/admin/orders` | Chưa làm |
@@ -24,7 +24,9 @@ Trạng thái bên dưới phản ánh phạm vi backend hiện tại; giao di�
 | UC10 — quản lý khách hàng | `CustomerAdminController.php` | `/api/admin/customers` | Chưa làm |
 | UC11/QT15 — thống kê | `StatisticsController.php` | `/api/admin/statistics` | Chưa làm |
 
-Giỏ hàng, thanh toán, đơn hàng, đánh giá, quản lý đơn và thống kê vẫn chưa làm; giao diện frontend vẫn là phạm vi riêng.
+Giỏ hàng, xem trước checkout và tạo đơn Customer đã có backend; xem lịch sử đơn, đánh giá, Admin xử lý đơn, tự hủy Click & Collect, cron và thống kê còn lại. Giao diện frontend vẫn là phạm vi riêng.
+
+Checkout chỉ dành cho Customer đã đăng nhập và yêu cầu CSRF. API đọc giỏ của user hiện hành, dùng PromotionService và ShippingService để tính lại giá/phí; client không thể quyết định giá. Tạo đơn khóa giỏ/sản phẩm trong transaction, kiểm tra tồn nhưng không trừ kho, ghi snapshot đơn hàng và địa chỉ, lịch sử trạng thái ban đầu `CHO_XU_LY`, đồng thời xóa giỏ sau khi lưu thành công. `Idempotency-Key` chống gửi trùng 10 phút; lịch hẹn Click & Collect phải thuộc ngày/khung giờ cửa hàng đang cấu hình. Trừ kho chỉ thực hiện khi Admin xác nhận đơn ở bước tiếp theo.
 
 Hồ sơ dùng schema hiện có và chỉ cho đổi họ tên; SĐT/email chưa đổi được vì cần luồng OTP riêng. Đổi mật khẩu dùng chung dịch vụ cho Customer/Admin, yêu cầu mật khẩu hiện tại, mật khẩu mới tối thiểu 8 ký tự có chữ thường và số, giới hạn 5 lần sai trong 15 phút theo tài khoản, tái tạo session và vô hiệu hóa reset ticket/OTP quên mật khẩu còn hiệu lực. Admin cần hoàn tất OTP; thao tác ghi yêu cầu CSRF.
 

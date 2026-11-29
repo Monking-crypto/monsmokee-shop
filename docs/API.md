@@ -304,6 +304,130 @@ Các lỗi ghi: `403` CSRF không hợp lệ hoặc Admin đã xác thực; `422
 
 Sau khi Customer đăng nhập thành công (kể cả endpoint Admin cũ đang DEPRECATED) hoặc hoàn tất đăng ký, dòng giỏ session được gộp vào giỏ tài khoản, cộng số lượng trùng rồi kẹp theo tồn kho và `max_qty_per_line`. Response thành công có `data.cart_merge.adjusted_items` để báo dòng bị điều chỉnh; giỏ session bị xóa sau khi gộp thành công. Đăng nhập thất bại và Admin đang chờ OTP không gộp, không xóa giỏ session.
 
+## 6B. Xem trước thanh toán và đặt hàng (UC04)
+
+Hai endpoint chỉ dành cho Customer đã đăng nhập và đều cần cookie session cùng `X-CSRF-Token`. Admin, kể cả session đang chờ OTP, không được đặt hàng. Mọi giá được tính lại từ giỏ bằng `PromotionService`; phí giao hàng lấy từ `ShippingService`. Giá/phí/giảm giá/tổng tiền do client gửi không được dùng.
+
+### `POST /api/checkout/preview`
+
+Body giao hàng:
+
+```json
+{"hinh_thuc_nhan":"GIAO_HANG","khu_vuc_id":1}
+```
+
+Body Click & Collect:
+
+```json
+{"hinh_thuc_nhan":"CLICK_COLLECT"}
+```
+
+Response `200` chứa `items` (snapshot tạm thời theo giá hiện tại), `summary` (`tam_tinh`, `so_tien_duoc_giam`, `tong_tien_hang`, `phi_ship_tam_tinh`, `tong_thanh_toan`), `giao_hang` từ ShippingService và `phuong_thuc_thanh_toan_kha_dung`. Mọi giá trị tiền là số nguyên VND. COD chỉ khả dụng khi tiền hàng sau giảm đạt ngưỡng `cod_min_order` trong `backend/config/business.php`; khu vực giao hàng còn phải đáp ứng điều kiện của ShippingService. Có thể thêm `?now=YYYY-MM-DD` chỉ trong `APP_ENV=development` để kiểm tra khuyến mãi theo ngày.
+
+```json
+{
+  "success": true,
+  "message": "Tạm tính đơn hàng",
+  "data": {
+    "items": [{
+      "san_pham_id": 1,
+      "ten": "Tên sản phẩm",
+      "don_vi_tinh": "gói",
+      "so_luong": 2,
+      "gia_goc": 30000,
+      "phan_tram_giam": 0,
+      "gia_ban_hieu_luc": 30000,
+      "nhan_khuyen_mai": null,
+      "thanh_tien": 60000,
+      "con_hang": true,
+      "canh_bao": null
+    }],
+    "summary": {
+      "tam_tinh": 60000,
+      "so_tien_duoc_giam": 0,
+      "tong_tien_hang": 60000,
+      "phi_ship_tam_tinh": 15000,
+      "tong_thanh_toan": 75000
+    },
+    "giao_hang": {"giao_duoc": true, "cho_phep_cod": true},
+    "phuong_thuc_thanh_toan_kha_dung": ["COD"]
+  },
+  "errors": null
+}
+```
+
+### `POST /api/orders`
+
+Body giao hàng:
+
+```json
+{
+  "hinh_thuc_nhan": "GIAO_HANG",
+  "ten_nguoi_nhan": "Khách kiểm thử",
+  "so_dien_thoai": "{{receiver_phone}}",
+  "dia_chi": "Địa chỉ kiểm thử",
+  "khu_vuc_id": 1,
+  "phuong_thuc_thanh_toan": "COD",
+  "ghi_chu": "",
+  "tong_tien_ky_vong": 75000
+}
+```
+
+Body Click & Collect dùng `hinh_thuc_nhan: "CLICK_COLLECT"` và thêm `lich_hen` theo định dạng `YYYY-MM-DDTHH:mm`; lịch hẹn phải là ngày cửa hàng hoạt động, chưa qua và nằm trong một khung giờ nhận hàng. Giờ bắt đầu được tính hợp lệ, giờ kết thúc không bao gồm. `ten_nguoi_nhan`, `so_dien_thoai` (`^0\d{9}$`) và `phuong_thuc_thanh_toan: "COD"` là bắt buộc. Giao hàng yêu cầu thêm `dia_chi` và `khu_vuc_id`. Chỉ các trường này được dùng; mọi trường giá/phí/giảm giá/tổng khác do client gửi đều bị bỏ qua. `tong_tien_ky_vong` là tùy chọn để phát hiện giá đã đổi.
+
+Header `Idempotency-Key` tùy chọn, 1–128 ký tự chữ/số hoặc `._:-`; cùng user và key trong 10 phút sẽ trả đơn đã tạo trước đó thay vì tạo đơn mới. Khi đặt thành công, API khóa giỏ và sản phẩm trong transaction, kiểm tra trạng thái/tồn kho, lưu snapshot dòng hàng và địa chỉ, ghi lịch sử `CHO_XU_LY`, không trừ kho, rồi xóa giỏ trong cùng transaction. Lỗi giữa chừng rollback toàn bộ.
+
+Response thành công lần đầu là `201` với `data.order` và `data.idempotent: false`; gửi lại cùng key trong thời hạn trả `200` cùng đơn trước đó và `idempotent: true`.
+
+```json
+{
+  "success": true,
+  "message": "Đặt hàng thành công",
+  "data": {
+    "order": {
+      "id": 1,
+      "ma_don": "{{order_code}}",
+      "hinh_thuc_nhan": "GIAO_HANG",
+      "phuong_thuc_thanh_toan": "COD",
+      "trang_thai": "CHO_XU_LY",
+      "ten_nguoi_nhan": "{{receiver_name}}",
+      "so_dien_thoai": "{{receiver_phone}}",
+      "dia_chi": {
+        "chi_tiet": "Địa chỉ kiểm thử",
+        "tinh": "Quảng Bình",
+        "quan_huyen": "TP. Đồng Hới",
+        "phuong_xa": "Phú Hải",
+        "khu_vuc_id": 1,
+        "khoang_cach_km": 2.6
+      },
+      "lich_hen": null,
+      "items": [{
+        "san_pham_id": 1,
+        "ten": "Tên sản phẩm",
+        "don_vi_tinh": "gói",
+        "so_luong": 2,
+        "gia_goc": 30000,
+        "phan_tram_giam": 0,
+        "gia_ban_hieu_luc": 30000,
+        "thanh_tien": 60000
+      }],
+      "summary": {
+        "tong_tien_hang": 60000,
+        "so_tien_duoc_giam": 0,
+        "phi_ship_tam_tinh": 15000,
+        "tong_thanh_toan": 75000
+      }
+    },
+    "idempotent": false
+  },
+  "errors": null
+}
+```
+
+`409` khi `tong_tien_ky_vong` khác tổng mới trả `errors.code = "ORDER_TOTAL_CHANGED"` và `data.tong_thanh_toan_moi` để client hiển thị lại.
+
+**Lỗi:** `401` chưa đăng nhập hoặc phiên không hợp lệ; `403` sai vai trò hoặc CSRF (`errors.code = "CSRF_INVALID"`); `422` giỏ rỗng (`CART_EMPTY`), sản phẩm không còn bán/không đủ tồn (`PRODUCT_UNAVAILABLE`), COD không khả dụng, khu vực không giao được, thông tin nhận hàng hoặc lịch hẹn sai; `409` tổng tiền thay đổi; `429` vượt giới hạn đặt hàng theo tài khoản (mặc định 5 lần/10 phút, cấu hình `orders` trong `business.php`); `500` lỗi hệ thống. Kho không bị trừ khi khách đặt; việc xác nhận đơn và trừ kho thuộc bước Admin xử lý đơn.
+
 ## 7. Thông tin tài khoản hiện tại
 
 ### `GET /api/auth/me`
