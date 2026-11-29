@@ -50,16 +50,6 @@ $requireVerifiedAdmin = static fn(Request $request): bool =>
     App\Middleware\AdminMiddleware::handle($request);
 $requireAdminCsrf = static fn(Request $request): bool =>
     CsrfMiddleware::handle($request);
-$requireLogoutCsrf = static function (Request $request): bool {
-    if (Session::get('session_expired') === true) {
-        Session::destroy();
-        Response::error('Phiên đã hết hạn, vui lòng đăng nhập lại', 401, [
-            'code' => 'SESSION_EXPIRED',
-        ]);
-        return false;
-    }
-    return CsrfMiddleware::handle($request);
-};
 
 $router->post(
     '/api/admin/auth/login',
@@ -79,7 +69,7 @@ $router->post(
 $router->post(
     '/api/admin/auth/logout',
     [$adminAuthController, 'logout'],
-    [$requireLogoutCsrf]
+    [static fn(Request $request): bool => App\Middleware\LogoutCsrfMiddleware::handle($request)]
 );
 $router->get(
     '/api/admin/me',

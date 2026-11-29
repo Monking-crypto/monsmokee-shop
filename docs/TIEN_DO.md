@@ -22,6 +22,7 @@ Cập nhật: 29/11/2026
 - Bước 14H: xóa danh mục chỉ khi không còn sản phẩm; rà soát xóa sản phẩm theo lô/đơn hàng/giỏ hàng/lịch sử kho, trả 409 khi còn tham chiếu lịch sử và giữ chức năng ẩn riêng.
 - Bước 15B: cập nhật seed khu vực theo khoảng cách/trạng thái được cung cấp, upsert theo ràng buộc unique; cấu hình địa chỉ, giờ mở cửa và hai khung Click & Collect. Hotline cấu hình tùy chọn qua `STORE_HOTLINE`, chuẩn hóa an toàn và trả null nếu thiếu/sai định dạng; database khu vực đang chạy phải cập nhật thủ công qua Admin > Khu vực giao hàng.
 - Bước 14I: đo thời gian các giai đoạn SMTP không ghi thông tin nhạy cảm; gom các recipient Admin thành một thư, đặt timeout 10 giây và gửi OTP sau khi API response đóng. SMTP lỗi ghi `OTP_SEND_FAILED`, giữ OTP đã lưu và cho phép gửi lại sau cooldown 60 giây.
+- Rà soát logout: `/api/auth/logout` và alias `/api/admin/auth/logout` idempotent; CSRF cần khi session còn dữ liệu, session thiếu/hết hạn/pending OTP vẫn được dọn và trả 200; DB cart Customer được giữ lại.
 
 ## Còn lại
 

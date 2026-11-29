@@ -26,7 +26,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - CSRF không hợp lệ trả `403` với `errors.code = "CSRF_INVALID"`.
 - Giữ cookie session do server trả về xuyên suốt các request; trình duyệt cùng origin tự gửi cookie, REST Client/cURL cần bật cookie jar. Tên mặc định là `MONSMOKEESID`.
 - Cookie được đặt `HttpOnly`, `SameSite=Lax`, bật `Secure` khi ứng dụng chạy HTTPS. Thời hạn session mặc định 2 giờ; timeout không hoạt động mặc định là 2 giờ cho Customer và 30 phút cho Admin.
-- Logout xóa session và cookie. Sau logout, gọi lại `/api/csrf` để lấy token cho session mới.
+- `POST /api/auth/logout` và `/api/admin/auth/logout` cùng xóa toàn bộ session/cookie; cả hai idempotent và trả `200` khi không có session, session hết hạn hoặc đang chờ OTP. Khi session còn dữ liệu (kể cả giỏ guest/pending OTP), cần CSRF hợp lệ; không có dữ liệu session thì không yêu cầu CSRF. Giỏ Customer lưu trong CSDL không bị xóa. Sau logout, `/api/auth/me` và `/api/admin/me` trả `401`; gọi lại `/api/csrf` để tạo session mới.
 - Các request POST bên dưới cần `Content-Type: application/json` và `X-CSRF-Token`, trừ khi có ghi chú khác.
 
 ## Quy tắc đăng ký, mật khẩu và OTP
@@ -217,10 +217,10 @@ Trạng thái chờ OTP không tạo `user_id`, không được coi là phiên C
 
 ### `POST /api/auth/logout`
 
-**Headers:** `X-CSRF-Token: {{csrf_token}}`
+**Headers:** `X-CSRF-Token: {{csrf_token}}` khi session còn dữ liệu; không cần header nếu không có session hoặc session đã hết hạn.
 **Body:** Không có.
 
-**Response — 200** (idempotent, kể cả khi chưa đăng nhập)
+**Response — 200** (idempotent: session Customer/Admin, session guest, pending OTP, session hết hạn, không có session, hoặc gọi lặp lại)
 
 ```json
 {
@@ -231,7 +231,9 @@ Trạng thái chờ OTP không tạo `user_id`, không được coi là phiên C
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ (`errors.code = "CSRF_INVALID"`).
+Session bị xóa hoàn toàn và cookie bị hết hạn theo cùng `path`, `domain`, `SameSite` và thuộc tính bảo mật đã cấu hình cho session. Dữ liệu giỏ của guest bị xóa cùng session; giỏ đã lưu trong bảng `gio_hang` của Customer được giữ nguyên. Logout Admin đang pending OTP cũng xóa trạng thái pending.
+
+**Lỗi:** `403` nếu session còn dữ liệu nhưng thiếu/sai CSRF (`errors.code = "CSRF_INVALID"`). Không có session hoặc session đã hết hạn thì không yêu cầu CSRF và vẫn trả `200`.
 
 ## 6A. Giỏ hàng
 
@@ -579,7 +581,7 @@ OTP được gửi cùng một mã tới email chính của tài khoản lấy t
 
 ### `POST /api/admin/auth/logout`
 
-Yêu cầu cookie session và `X-CSRF-Token`; không cần session Admin còn đăng nhập để gọi lại logout. Xóa session cùng cookie và trả `200` khi phiên đang hoạt động. Nếu CSRF cũ/không hợp lệ, trả `403` với `errors.code = "CSRF_INVALID"`. Nếu session Admin hết hạn do không hoạt động (mặc định 30 phút), trả `401` với `errors.code = "SESSION_EXPIRED"` và xóa cookie; frontend cần đăng nhập lại.
+Đây là alias logout Admin tương thích; hành vi giống `POST /api/auth/logout`. Khi session còn dữ liệu, kể cả session pending OTP, cần cookie session cùng `X-CSRF-Token` hợp lệ; thiếu/sai token trả `403` với `errors.code = "CSRF_INVALID"`. Không có session hoặc session Admin hết hạn do idle (mặc định 30 phút) thì không cần CSRF và trả `200`, đồng thời xóa mọi trạng thái session/cookie. Lặp lại vẫn trả `200`. Session DB cart của Customer không bị ảnh hưởng; sau logout, `GET /api/admin/me` và `GET /api/auth/me` trả `401`.
 
 ## 16. Thông tin Admin hiện tại
 

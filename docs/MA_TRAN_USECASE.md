@@ -5,9 +5,9 @@ Trạng thái bên dưới phản ánh phạm vi backend hiện tại; giao di�
 | Use case | File chính | API | Backend |
 |---|---|---|---|
 | Đăng ký Customer qua email OTP | `Customer/AuthController.php`, `OtpService.php` | `/api/auth/register/start`, `/api/auth/register/verify`, `/api/auth/otp/resend` | Hoàn thành |
-| Đăng nhập chung Customer/Admin, đăng xuất và xem phiên Customer | `Customer/AuthController.php`, `UnifiedLoginService.php`, `AuthMiddleware.php` | `/api/auth/login`, `/api/auth/logout`, `/api/auth/me` | Hoàn thành |
+| Đăng nhập chung Customer/Admin, đăng xuất và xem phiên Customer | `Customer/AuthController.php`, `UnifiedLoginService.php`, `AuthMiddleware.php`, `LogoutCsrfMiddleware.php` | `/api/auth/login`, `/api/auth/logout`, `/api/auth/me` | Hoàn thành; logout idempotent, CSRF chỉ bắt buộc khi session còn dữ liệu, giữ DB cart Customer |
 | Quên mật khẩu Customer qua OTP email và reset ticket | `Customer/AuthController.php`, `OtpService.php` | `/api/auth/forgot-password/start`, `/api/auth/forgot-password/verify-otp`, `/api/auth/forgot-password/reset`, `/api/auth/forgot-password/resend`; `/verify` deprecated | Hoàn thành backend |
-| Đăng nhập/đăng xuất Admin hai bước và xem phiên Admin | `Admin/AdminAuthController.php`, `UnifiedLoginService.php`, `AdminMiddleware.php` | `/api/admin/auth/login` (DEPRECATED), `/api/admin/auth/verify-otp`, `/api/admin/auth/otp/resend`, `/api/admin/auth/logout`, `/api/admin/me` | Hoàn thành |
+| Đăng nhập/đăng xuất Admin hai bước và xem phiên Admin | `Admin/AdminAuthController.php`, `UnifiedLoginService.php`, `AdminMiddleware.php`, `LogoutCsrfMiddleware.php` | `/api/admin/auth/login` (DEPRECATED), `/api/admin/auth/verify-otp`, `/api/admin/auth/otp/resend`, `/api/admin/auth/logout`, `/api/admin/me` | Hoàn thành; logout alias idempotent cho Admin đã xác thực, idle hết hạn và pending OTP |
 | Session, CSRF và validation dùng chung | `Session.php`, `Csrf.php`, `Validator.php` | `/api/csrf` | Hoàn thành |
 | Đọc danh mục công khai | `CategoryController.php` | `/api/categories` | Hoàn thành backend |
 | Bước 13B / UC01/QT1 — lọc giá hiệu lực, chi tiết và gợi ý mua kèm | `ProductController.php`, `san-pham.html` | `/api/products`, `/api/products/{id}`, `/api/products/{id}/suggestions` | Hoàn thành backend |

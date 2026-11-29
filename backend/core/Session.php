@@ -67,6 +67,17 @@ final class Session
         unset($_SESSION[$key]);
     }
 
+    public static function hasLogoutState(): bool
+    {
+        if (self::get('session_expired') === true) {
+            return false;
+        }
+
+        $state = $_SESSION ?? [];
+        unset($state['created_at'], $state['last_activity']);
+        return $state !== [];
+    }
+
     public static function regenerate(): void
     {
         session_regenerate_id(true);
@@ -80,10 +91,18 @@ final class Session
             setcookie(
                 session_name(),
                 '',
-                ['expires' => time() - 42000, 'path' => $params['path'], 'domain' => $params['domain'],
-                 'secure' => $params['secure'], 'httponly' => $params['httponly'], 'samesite' => 'Lax']
+                [
+                    'expires' => time() - 42000,
+                    'path' => $params['path'] ?? '/',
+                    'domain' => $params['domain'] ?? '',
+                    'secure' => $params['secure'] ?? false,
+                    'httponly' => $params['httponly'] ?? true,
+                    'samesite' => $params['samesite'] ?? 'Lax',
+                ]
             );
         }
-        session_destroy();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_destroy();
+        }
     }
 }

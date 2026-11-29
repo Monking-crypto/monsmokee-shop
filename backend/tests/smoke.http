@@ -1,7 +1,6 @@
 # Send theo thứ tự: GET /api/csrf → đăng nhập → verify-otp (Admin) → thao tác Admin.
-# Với mỗi POST/PUT/PATCH/DELETE, lấy CSRF mới bằng GET /api/csrf ngay trước khi gửi
-# và dùng token mới nhất cùng cookie session hiện hành. Chỉ ca kiểm thử CSRF cũ
-# bên dưới cố ý dùng token đã lưu để xác nhận request bị từ chối.
+# Với mỗi POST/PUT/PATCH/DELETE có session, lấy CSRF mới bằng GET /api/csrf ngay trước
+# khi gửi. Các ca logout không session hoặc cố ý thiếu/sai CSRF được ghi chú riêng.
 # Các giá trị nhạy cảm được hỏi bằng # @prompt ngay trước request cần chúng.
 # API gửi OTP trả response trước khi thư được gửi; kiểm tra outbox/log khi dùng MAIL_DRIVER=log,
 # và chỉ gửi lại sau cooldown 60 giây nếu email chưa tới.
@@ -44,6 +43,9 @@
 @deliveryAreaDistrict =
 @deliveryAreaWard =
 @deliveryAreaDistanceKm =
+
+### Logout không có session - 200, chạy trong cookie jar mới/đã xóa cookie
+POST http://localhost/monsmokee/backend/public/api/auth/logout
 
 ### Public catalog: danh sách danh mục
 GET http://localhost/monsmokee/backend/public/api/categories
@@ -418,6 +420,16 @@ X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
 
 ### Customer không được vào Admin - 403
 GET http://localhost/monsmokee/backend/public/api/admin/me
+
+### Customer logout thiếu CSRF khi session còn đăng nhập - 403
+POST http://localhost/monsmokee/backend/public/api/auth/logout
+
+### Customer logout với CSRF hợp lệ - 200
+POST http://localhost/monsmokee/backend/public/api/auth/logout
+X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
+
+### Sau Customer logout, auth/me - 401
+GET http://localhost/monsmokee/backend/public/api/auth/me
 
 ### Logout Customer trước khi thử Admin
 POST http://localhost/monsmokee/backend/public/api/auth/logout
@@ -804,25 +816,31 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
   "otp": "{{adminOtp}}"
 }
 
+### Logout Admin thiếu CSRF khi session còn hợp lệ - 403 CSRF_INVALID
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
+
+### Logout Admin sai CSRF khi session còn hợp lệ - 403 CSRF_INVALID
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
+X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
+
 ### 12. Logout Admin - 200
 POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
 X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
-###
-# @name csrfAfterAdminLogout
-GET http://localhost/monsmokee/backend/public/api/csrf
+### Lặp logout sau khi cookie bị xóa - 200, không cần CSRF
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
 
 ### Sau logout, Admin me - 401
 GET http://localhost/monsmokee/backend/public/api/admin/me
 
-### Logout với CSRF cũ - phải trả 403, errors.code=CSRF_INVALID
+###
+### Logout không session hoặc dùng riêng cookie Admin đã hết idle 30 phút - 200
+# Để kiểm tra idle thật, chạy request độc lập với cookie Admin đã idle quá 30 phút.
 POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
-X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
-### Logout với phiên Admin hết hạn sau 30 phút không hoạt động - 401 SESSION_EXPIRED
-# Dùng cookie session đã hết hạn; endpoint xóa cookie và buộc đăng nhập lại.
-POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
-X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
+###
+# @name csrfAfterAdminLogout
+GET http://localhost/monsmokee/backend/public/api/csrf
 
 ### Resend khi không có pending - 401
 POST http://localhost/monsmokee/backend/public/api/admin/auth/otp/resend

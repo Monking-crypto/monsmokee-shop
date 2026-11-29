@@ -167,5 +167,5 @@ $router->get(
 $router->post(
     '/api/auth/logout',
     [$authController, 'logout'],
-    [static fn(Request $request): bool => CsrfMiddleware::handle($request)]
+    [static fn(Request $request): bool => App\Middleware\LogoutCsrfMiddleware::handle($request)]
 );
