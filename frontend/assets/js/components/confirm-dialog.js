@@ -16,7 +16,18 @@ export function confirmDialog({
   if (activeDialog) activeDialog(false);
 
   const returnFocus = document.activeElement;
-  const maxQuantity = product ? Math.max(1, Math.min(99, Math.floor(Number(product.so_luong_ton) || 1))) : 1;
+
+  // Giới hạn số lượng: theo tồn kho nếu API có trả số hợp lệ, nếu không thì tối đa 99 (backend sẽ kiểm tra lại, vượt tồn kho trả 422)
+  const stock = Number(product?.so_luong_ton);
+  const hasStock = Boolean(product)
+    && product.so_luong_ton !== null
+    && product.so_luong_ton !== undefined
+    && product.so_luong_ton !== ''
+    && Number.isFinite(stock);
+  const maxQuantity = product
+    ? (hasStock ? Math.max(1, Math.min(99, Math.floor(stock))) : 99)
+    : 1;
+
   const dialog = document.createElement('div');
   dialog.className = 'confirm-dialog';
   dialog.innerHTML = `<div class="confirm-dialog__scrim" data-cancel></div>
@@ -25,7 +36,7 @@ export function confirmDialog({
       <p id="confirm-message">${escapeHtml(message)}</p>
       ${product ? `<div class="confirm-dialog__product">
         <img src="${escapeHtml(imageUrl(product.hinh_anh))}" alt="" loading="lazy" decoding="async">
-        <div><strong>${escapeHtml(product.ten_san_pham)}</strong><span>${formatVnd(product.gia_hieu_luc ?? product.gia_ban)} / ${escapeHtml(product.don_vi_tinh || '')}</span></div>
+        <div><strong>${escapeHtml(product.ten_san_pham)}</strong><span>${formatVnd(product.gia_hieu_luc ?? product.gia_ban)}${product.don_vi_tinh ? ` / ${escapeHtml(product.don_vi_tinh)}` : ''}</span></div>
       </div>
       <label class="confirm-dialog__quantity">Số lượng
         <span class="qty"><button type="button" data-quantity-step="-1" aria-label="Giảm số lượng">−</button>
