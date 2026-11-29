@@ -6,13 +6,18 @@ const root = qs('#admin-page-content');
 
 function showFormErrors(form, errors) {
   form.querySelectorAll('.admin-field small').forEach((small) => { small.textContent = ''; });
-  if (!errors) return;
+  if (!errors) return false;
+  let shown = false;
   Object.entries(errors).forEach(([field, message]) => {
     const input = form.elements[field];
     if (!input) return;
     const small = input.closest('.admin-field')?.querySelector('small');
-    if (small) small.textContent = String(message);
+    if (small) {
+      small.textContent = String(message);
+      shown = true;
+    }
   });
+  return shown;
 }
 
 function bindProfileForm() {
@@ -56,23 +61,35 @@ function bindPasswordForm() {
     event.preventDefault();
     showFormErrors(form, null);
     const submit = qs('#account-password-submit');
+    const currentPassword = form.elements.mat_khau_hien_tai.value;
     const newPassword = form.elements.mat_khau_moi.value;
-    if (!/^(?=.*[a-z])(?=.*\d).{8,}$/.test(newPassword)) {
-      showFormErrors(form, { mat_khau_moi: 'Mật khẩu mới cần ít nhất 8 ký tự, gồm chữ thường và số.' });
-      form.elements.mat_khau_moi.focus();
-      return;
+    const confirmation = form.elements.xac_nhan_mat_khau_moi.value;
+    const validationErrors = {};
+    if (!currentPassword) validationErrors.mat_khau_hien_tai = 'Vui lòng nhập mật khẩu hiện tại.';
+    if (!newPassword) {
+      validationErrors.mat_khau_moi = 'Vui lòng nhập mật khẩu mới.';
+    } else if (!/^(?=.*[a-z])(?=.*\d).{8,}$/.test(newPassword)) {
+      validationErrors.mat_khau_moi = 'Mật khẩu mới cần ít nhất 8 ký tự, gồm chữ thường và số.';
+    } else if (newPassword === currentPassword) {
+      validationErrors.mat_khau_moi = 'Mật khẩu mới phải khác mật khẩu hiện tại.';
     }
-    if (newPassword !== form.elements.nhap_lai_mat_khau.value) {
-      showFormErrors(form, { nhap_lai_mat_khau: 'Mật khẩu nhập lại không khớp.' });
-      form.elements.nhap_lai_mat_khau.focus();
+    if (!confirmation) {
+      validationErrors.xac_nhan_mat_khau_moi = 'Vui lòng xác nhận mật khẩu mới.';
+    } else if (newPassword !== confirmation) {
+      validationErrors.xac_nhan_mat_khau_moi = 'Xác nhận mật khẩu mới không khớp.';
+    }
+    const invalidField = Object.keys(validationErrors)[0];
+    if (invalidField) {
+      showFormErrors(form, validationErrors);
+      form.elements[invalidField].focus();
       return;
     }
     setBusy(submit, true);
     try {
       await api.patch('/admin/me/password', {
-        mat_khau_cu: form.elements.mat_khau_cu.value,
-        mat_khau_moi: form.elements.mat_khau_moi.value,
-        nhap_lai_mat_khau: form.elements.nhap_lai_mat_khau.value,
+        mat_khau_hien_tai: currentPassword,
+        mat_khau_moi: newPassword,
+        xac_nhan_mat_khau_moi: confirmation,
       });
       form.reset();
       toast('Đã đổi mật khẩu thành công');
@@ -81,8 +98,10 @@ function bindPasswordForm() {
         toast('Tính năng này chưa được backend hỗ trợ.', 'info');
         return;
       }
-      showFormErrors(form, error instanceof ApiError ? error.errors : null);
-      toast(error?.message || 'Không thể đổi mật khẩu', 'error');
+      const fieldErrorShown = showFormErrors(form, error instanceof ApiError ? error.errors : null);
+      if (!(error instanceof ApiError && error.status === 422 && fieldErrorShown)) {
+        toast(error?.message || 'Không thể đổi mật khẩu', 'error');
+      }
     } finally {
       setBusy(submit, false);
     }
@@ -121,9 +140,9 @@ async function loadAccount() {
         </section>
         <section class="admin-panel">
           <h2>Đổi mật khẩu</h2>
-          <form id="account-password-form" class="admin-account-password">
+          <form id="account-password-form" class="admin-account-password" novalidate>
             <label class="admin-field" for="account-old-password">Mật khẩu hiện tại
-              <input id="account-old-password" name="mat_khau_cu" type="password" autocomplete="current-password">
+              <input id="account-old-password" name="mat_khau_hien_tai" type="password" autocomplete="current-password" required>
               <small></small>
             </label>
             <label class="admin-field" for="account-new-password">Mật khẩu mới
@@ -131,7 +150,7 @@ async function loadAccount() {
               <small></small>
             </label>
             <label class="admin-field" for="account-confirm-password">Nhập lại mật khẩu mới
-              <input id="account-confirm-password" name="nhap_lai_mat_khau" type="password" autocomplete="new-password" required>
+              <input id="account-confirm-password" name="xac_nhan_mat_khau_moi" type="password" autocomplete="new-password" required>
               <small></small>
             </label>
             <p class="admin-muted">Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ thường và chữ số.</p>
