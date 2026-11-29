@@ -35,6 +35,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - Mật khẩu đăng ký phải có tối thiểu 8 ký tự, ít nhất một chữ thường và một chữ số. Mật khẩu đăng nhập chỉ cần không rỗng; quy tắc độ mạnh không áp dụng khi đăng nhập.
 - OTP gồm 6 chữ số, hiệu lực 5 phút, dùng một lần; tối đa 5 lần nhập sai. Có thể yêu cầu gửi lại sau 60 giây; tối đa 5 lần gửi trong một giờ cho email/mục đích và IP.
 - OTP không có trong response. Với `MAIL_DRIVER=log`, xem thư thử trong `backend/storage/mail_outbox/`.
+- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
 - Đăng nhập Admin cũng có hai bước: `admin/auth/login` gửi OTP tới email lấy từ tài khoản trong CSDL, sau đó `admin/auth/verify-otp` hoàn tất đăng nhập. Request không nhận email Admin.
 
 ## 1. Lấy CSRF token
@@ -90,7 +91,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `422` dữ liệu/độ mạnh mật khẩu không hợp lệ; `409` SĐT hoặc email đã tồn tại; `429` cooldown hoặc vượt giới hạn gửi; `500` không gửi được email.
+**Lỗi:** `403` CSRF không hợp lệ; `422` dữ liệu/độ mạnh mật khẩu không hợp lệ; `409` SĐT hoặc email đã tồn tại; `429` cooldown hoặc vượt giới hạn gửi. Email được gửi sau response nên lỗi SMTP không đổi response `200`; người dùng có thể gửi lại sau cooldown.
 
 ## 3. Xác nhận đăng ký Customer
 
@@ -155,7 +156,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `404` không có yêu cầu đăng ký chờ xác thực; `409` email đã đăng ký; `422` email không hợp lệ; `429` cooldown/giới hạn gửi; `500` lỗi gửi email.
+**Lỗi:** `403` CSRF không hợp lệ; `404` không có yêu cầu đăng ký chờ xác thực; `409` email đã đăng ký; `422` email không hợp lệ; `429` cooldown/giới hạn gửi. `200` xác nhận yêu cầu gửi lại đã được chấp nhận; email có thể đến sau response.
 
 ## 5. Đăng nhập chung Customer và Admin
 
@@ -210,7 +211,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 
 Trạng thái chờ OTP không tạo `user_id`, không được coi là phiên Customer/Admin và không truy cập được `/api/auth/me`, `/api/admin/me` hoặc các route nghiệp vụ cần đăng nhập.
 
-**Lỗi:** `403` tài khoản Customer/Admin bị khóa hoặc CSRF không hợp lệ; `401` sai SĐT, sai mật khẩu hoặc SĐT không tồn tại dùng chung một thông báo; `422` dữ liệu đăng nhập rỗng/không hợp lệ; `429` vượt giới hạn 5 lần sai hoặc cooldown OTP, kèm `errors.retry_after`; `500` lỗi gửi email.
+**Lỗi:** `403` tài khoản Customer/Admin bị khóa hoặc CSRF không hợp lệ; `401` sai SĐT, sai mật khẩu hoặc SĐT không tồn tại dùng chung một thông báo; `422` dữ liệu đăng nhập rỗng/không hợp lệ; `429` vượt giới hạn 5 lần sai hoặc cooldown OTP, kèm `errors.retry_after`. Với Admin hợp lệ, `200` xác nhận trạng thái chờ OTP được tạo; email gửi sau response.
 
 ## 6. Đăng xuất
 
@@ -352,7 +353,7 @@ Sau khi Customer đăng nhập thành công (kể cả endpoint Admin cũ đang 
 ```
 
 Chỉ Customer đang hoạt động mới nhận OTP.
-**Lỗi:** `403` CSRF không hợp lệ; `500` lỗi hệ thống. Việc email không tồn tại hoặc thuộc Admin không làm thay đổi response 200 chung.
+**Lỗi:** `403` CSRF không hợp lệ; `500` lỗi hệ thống. Việc email không tồn tại hoặc thuộc Admin không làm thay đổi response 200 chung. Khi có Customer hợp lệ, thư OTP được gửi sau response; lỗi SMTP được ghi log chung và không làm lộ trạng thái tài khoản.
 
 ## 9. Xác nhận OTP quên mật khẩu — bước 2
 
@@ -472,7 +473,7 @@ Endpoint gộp này được giữ tương thích với frontend hiện tại. F
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `429` cooldown (60 giây) hoặc vượt giới hạn gửi (tối đa 5 lần/giờ theo email và IP); `500` lỗi hệ thống.
+**Lỗi:** `403` CSRF không hợp lệ; `429` cooldown (60 giây) hoặc vượt giới hạn gửi (tối đa 5 lần/giờ theo email và IP); `500` lỗi hệ thống. Response `200` được trả trước khi thư gửi xong.
 
 Các API `verify-otp`, `reset` và endpoint verify cũ được giới hạn tối đa 10 lần trong 15 phút theo mỗi email và IP. OTP vẫn tự vô hiệu sau 5 lần nhập sai. Ticket và OTP không được đặt trong URL.
 
@@ -512,7 +513,7 @@ Các API `verify-otp`, `reset` và endpoint verify cũ được giới hạn t�
 }
 ```
 
-**Lỗi:** `403` tài khoản bị khóa hoặc CSRF không hợp lệ; `401` SĐT/mật khẩu sai, SĐT không tồn tại hoặc tài khoản không phải Admin dùng chung thông báo sai thông tin; `422` dữ liệu không hợp lệ; `429` giới hạn 5 lần sai hoặc cooldown/gửi OTP; `500` lỗi gửi email.
+**Lỗi:** `403` tài khoản bị khóa hoặc CSRF không hợp lệ; `401` SĐT/mật khẩu sai, SĐT không tồn tại hoặc tài khoản không phải Admin dùng chung thông báo sai thông tin; `422` dữ liệu không hợp lệ; `429` giới hạn 5 lần sai hoặc cooldown/gửi OTP. Response `200` OTP pending được trả trước khi thư gửi xong.
 
 OTP được gửi cùng một mã tới email chính của tài khoản lấy từ CSDL và tối đa hai email phụ cấu hình tùy chọn bằng `ADMIN_OTP_EXTRA_EMAILS` trong `backend/.env`. Chỉ lưu một hash OTP; response chỉ trả email đã che. Cấu hình sai định dạng hoặc quá hai email sẽ làm cấu hình mail không hợp lệ. Không lưu địa chỉ phụ trong CSDL/code/tài liệu và không ghi email/OTP vào log.
 
@@ -574,7 +575,7 @@ OTP được gửi cùng một mã tới email chính của tài khoản lấy t
 }
 ```
 
-**Lỗi:** `401` không có pending/OTP chờ; `403` CSRF không hợp lệ hoặc tài khoản Admin không còn khả dụng; `429` cooldown hoặc vượt giới hạn gửi; `500` lỗi gửi email.
+**Lỗi:** `401` không có pending/OTP chờ; `403` CSRF không hợp lệ hoặc tài khoản Admin không còn khả dụng; `429` cooldown hoặc vượt giới hạn gửi. `200` xác nhận OTP mới đã được tạo; thư được gửi sau response.
 
 ### `POST /api/admin/auth/logout`
 

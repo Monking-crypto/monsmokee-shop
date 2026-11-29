@@ -102,8 +102,9 @@ final class MailFailureTestPdo extends PDO
 
 final class FailingOtpSender implements OtpSenderInterface
 {
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
+        usleep(3000000);
         throw new RuntimeException('simulated mail transport failure');
     }
 }
@@ -175,6 +176,11 @@ $controller = new AuthController(
 $logPath = dirname(__DIR__) . '/storage/logs/app.log';
 $logExisted = is_file($logPath);
 $previousLog = $logExisted ? file_get_contents($logPath) : null;
+$performanceLogPath = dirname(__DIR__) . '/storage/logs/otp_performance.log';
+$performanceLogExisted = is_file($performanceLogPath);
+$previousPerformanceLog = $performanceLogExisted
+    ? file_get_contents($performanceLogPath)
+    : null;
 
 $invoke = static function (string $method, string $email) use ($controller): array {
     $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -194,8 +200,14 @@ $invoke = static function (string $method, string $email) use ($controller): arr
 };
 
 try {
+    $startAt = hrtime(true);
     [$startStatus, $startResponse] = $invoke('start', $email);
+    $startElapsedMs = (hrtime(true) - $startAt) / 1_000_000;
     $assert($startStatus === 200, 'Mail failure from start must return HTTP 200');
+    $assert(
+        $startElapsedMs < 1000,
+        'API response must not wait for the slow sender; elapsed=' . round($startElapsedMs, 2) . 'ms'
+    );
     $assert(
         ($startResponse['message'] ?? null) === 'Nếu email tồn tại, mã xác thực đã được gửi'
             && ($startResponse['data'] ?? null) === null,
@@ -207,8 +219,24 @@ try {
         'Start response must not expose the mail failure'
     );
 
+    Response::finishResponseAndRunCallbacks();
+    $activeOtpQuery = $pdo->prepare(
+        'SELECT COUNT(*) FROM otp_xac_thuc WHERE da_su_dung = 0'
+    );
+    $activeOtpQuery->execute();
+    $activeAfterStartFailure = $activeOtpQuery->fetchColumn();
+    $assert(
+        (int) $activeAfterStartFailure === 1,
+        'SMTP failure must not invalidate the newly stored OTP'
+    );
+
+    [$cooldownStatus] = $invoke('resend', $email);
+    $assert($cooldownStatus === 429, 'Resend during cooldown must return 429');
+
     $pdo->advanceClock(61);
+    $resendStartedAt = hrtime(true);
     [$resendStatus, $resendResponse] = $invoke('resend', $email);
+    $resendElapsedMs = (hrtime(true) - $resendStartedAt) / 1_000_000;
     $assert(
         $resendStatus === 200,
         'Mail failure from resend must return HTTP 200; got '
@@ -220,20 +248,48 @@ try {
         'Resend must return the generic response after mail failure'
     );
     $assert(
+        $resendElapsedMs < 1000,
+        'Resend API response must not wait for the slow sender; elapsed=' . round($resendElapsedMs, 2) . 'ms'
+    );
+    $assert(
         !str_contains((string) json_encode($resendResponse), 'OTP_SEND_FAILED')
             && !str_contains((string) json_encode($resendResponse), 'simulated mail transport failure'),
         'Resend response must not expose the mail failure'
     );
+    Response::finishResponseAndRunCallbacks();
 
     $log = is_file($logPath) ? (string) file_get_contents($logPath) : '';
     $newLog = substr($log, strlen((string) $previousLog));
     $assert(
-        str_contains($newLog, 'Forgot-password OTP dispatch failed: OTP_SEND_FAILED')
-            && str_contains($newLog, 'Forgot-password OTP resend failed: OTP_SEND_FAILED'),
+        substr_count($newLog, 'OTP_SEND_FAILED purpose=QUEN_MAT_KHAU') === 2,
         'Both mail failures must be recorded in the application log'
     );
 
-    echo "Forgot-password mail failure tests passed\n";
+    $successfulSender = new class implements OtpSenderInterface {
+        public array $sent = [];
+
+        public function send(string|array $email, string $otp, string $purpose): void
+        {
+            $this->sent[] = [$email, $otp, $purpose];
+        }
+    };
+    $raceEmail = 'otp-resend-race@example.invalid';
+    $raceOtpService = new OtpService($pdo, $successfulSender, $business);
+    $raceOtpService->issue($raceEmail, 'QUEN_MAT_KHAU');
+    $pdo->advanceClock(61);
+    $raceOtpService->issue($raceEmail, 'QUEN_MAT_KHAU');
+    Response::finishResponseAndRunCallbacks();
+    $assert(
+        count($successfulSender->sent) === 1
+            && $successfulSender->sent[0][0] === $raceEmail
+            && $successfulSender->sent[0][2] === 'QUEN_MAT_KHAU',
+        'A stale deferred OTP must be skipped when a newer resend has already replaced it'
+    );
+
+    echo 'Async OTP tests passed: start=200/' . round($startElapsedMs, 2)
+        . 'ms, cooldown-resend=429, resend=200/' . round($resendElapsedMs, 2)
+        . 'ms, delayed-sender=3000ms, active-OTP-preserved=yes, failures-logged=2'
+        . ', stale-resend-skipped=yes' . PHP_EOL;
 } finally {
     if ($logExisted) {
         file_put_contents($logPath, (string) $previousLog, LOCK_EX);
@@ -243,5 +299,10 @@ try {
         if (is_dir($logDirectory) && count(scandir($logDirectory) ?: []) <= 2) {
             rmdir($logDirectory);
         }
+    }
+    if ($performanceLogExisted) {
+        file_put_contents($performanceLogPath, (string) $previousPerformanceLog, LOCK_EX);
+    } elseif (is_file($performanceLogPath)) {
+        unlink($performanceLogPath);
     }
 }

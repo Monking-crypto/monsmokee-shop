@@ -50,6 +50,8 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
 
 Mặc định OTP dùng `MAIL_DRIVER=log`, mã OTP nằm trong `backend/storage/mail_outbox/*.txt` và `backend/storage/logs/otp.log`.
 
+Các API OTP trả response trước khi gửi thư để không chờ SMTP. HTTP 200 nghĩa là yêu cầu OTP đã được lưu và chấp nhận; email có thể tới sau. Nếu chưa nhận được email, người dùng có thể gửi lại sau cooldown 60 giây. Lỗi gửi được ghi bằng mã `OTP_SEND_FAILED`, không kèm OTP, email đầy đủ hoặc chi tiết SMTP; OTP đã lưu vẫn còn hiệu lực.
+
 ## Gửi OTP thật bằng Gmail SMTP
 
 1. Bật **Xác minh 2 bước** cho tài khoản Google.
@@ -71,6 +73,7 @@ Mặc định OTP dùng `MAIL_DRIVER=log`, mã OTP nằm trong `backend/storage/
    ```text
    php backend/scripts/test_email.php recipient@example.com
    ```
+   Script in thời gian kết nối, xác thực, gửi và tổng (ms), đồng thời ghi số liệu không nhạy cảm vào `backend/storage/logs/otp_performance.log`. Chỉ dùng địa chỉ kiểm thử thuộc quyền kiểm soát của bạn. SMTP timeout là 10 giây; dùng TLS trên cổng 587 hoặc SSL trên cổng 465. Trên Windows, nếu phân giải được IPv4 thì kết nối ưu tiên IPv4, nhưng chứng chỉ vẫn được xác minh theo tên máy chủ SMTP.
 6. Không commit `backend/.env`, không chia sẻ App Password qua chat và không đưa mật khẩu vào lệnh hoặc tài liệu. Các giá trị trong `backend/.env.example` đều là placeholder giả.
 
 Lệnh kiểm tra gửi thư chỉ xác nhận cấu hình SMTP; nó không tạo tài khoản hay OTP trong CSDL.

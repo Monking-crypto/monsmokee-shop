@@ -5,5 +5,5 @@ namespace App\Services\Mail;
 
 interface OtpSenderInterface
 {
-    public function send(string $email, string $otp, string $purpose): void;
+    public function send(string|array $email, string $otp, string $purpose): void;
 }

@@ -17,7 +17,7 @@ $assert = static function (bool $condition, string $message): void {
 
 $sender = new class implements OtpSenderInterface {
     public array $sent = [];
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
         $this->sent[] = [$email, $otp, $purpose];
     }
@@ -27,27 +27,36 @@ $sender = new class implements OtpSenderInterface {
 
 $assert(
     $sender->sent === [
-        ['primary@example.invalid', '123456', 'DANG_NHAP_ADMIN'],
-        ['extra@example.invalid', '123456', 'DANG_NHAP_ADMIN'],
+        [[
+            'primary@example.invalid',
+            'extra@example.invalid',
+        ], '123456', 'DANG_NHAP_ADMIN'],
     ],
-    'Primary and distinct additional recipients must receive the same OTP'
+    'Primary and distinct additional recipients must be delivered in a single send call'
+);
+$sender->send('customer@example.invalid', '234567', 'DANG_KY');
+$assert(
+    $sender->sent[1] === ['customer@example.invalid', '234567', 'DANG_KY'],
+    'Additional Admin recipients must not receive Customer OTP messages'
 );
 
-$partialFailureSender = new class implements OtpSenderInterface {
+$failingSender = new class implements OtpSenderInterface {
     public array $sent = [];
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
-        if ($email === 'primary@example.invalid') {
-            throw new RuntimeException('delivery failed');
-        }
-        $this->sent[] = [$email, $otp, $purpose];
+        throw new RuntimeException('delivery failed');
     }
 };
-(new MultiRecipientOtpSender($partialFailureSender, ['extra@example.invalid']))
-    ->send('primary@example.invalid', '654321', 'DANG_NHAP_ADMIN');
+try {
+    (new MultiRecipientOtpSender($failingSender, ['extra@example.invalid']))
+        ->send('primary@example.invalid', '654321', 'DANG_NHAP_ADMIN');
+    throw new RuntimeException('Failed SMTP send must be surfaced to the caller.');
+} catch (RuntimeException $error) {
+    $assert($error->getMessage() === 'delivery failed', 'Sender failure should be preserved internally');
+}
 $assert(
-    $partialFailureSender->sent === [['extra@example.invalid', '654321', 'DANG_NHAP_ADMIN']],
-    'A successful additional recipient must make fan-out succeed'
+    $failingSender->sent === [],
+    'A failed one-message delivery must not report a recipient as independently successful'
 );
 
 $outboxDirectory = dirname(__DIR__) . '/storage/mail_outbox';
@@ -62,7 +71,7 @@ try {
         glob($outboxDirectory . '/*.txt') ?: [],
         static fn(string $path): bool => !isset($outboxBefore[$path])
     ));
-    $assert(count($newOutboxFiles) === 2, 'Log sender must create one outbox file per recipient');
+    $assert(count($newOutboxFiles) === 1, 'Log sender must create one outbox file for the single message');
     $messages = array_map(
         static fn(string $path): string => (string) file_get_contents($path),
         $newOutboxFiles
@@ -70,19 +79,12 @@ try {
     foreach ($messages as $message) {
         $assert(
             str_contains($message, 'OTP: ' . $testOtp . "\n"),
-            'Each recipient outbox must contain the same OTP'
+            'The outbox message must contain the OTP once'
         );
     }
     $assert(
-        count(array_filter(
-            $messages,
-            static fn(string $message): bool => str_contains($message, 'Đến: primary@example.invalid')
-        )) === 1
-            && count(array_filter(
-                $messages,
-                static fn(string $message): bool => str_contains($message, 'Đến: extra@example.invalid')
-            )) === 1,
-        'Each outbox file must be addressed to its corresponding recipient'
+        str_contains($messages[0], 'Đến: primary@example.invalid, extra@example.invalid'),
+        'One outbox message must include all distinct recipients'
     );
 } finally {
     if ($newOutboxFiles !== [] && is_file($logPath)) {

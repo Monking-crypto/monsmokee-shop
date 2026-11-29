@@ -3,6 +3,8 @@
 # và dùng token mới nhất cùng cookie session hiện hành. Chỉ ca kiểm thử CSRF cũ
 # bên dưới cố ý dùng token đã lưu để xác nhận request bị từ chối.
 # Các giá trị nhạy cảm được hỏi bằng # @prompt ngay trước request cần chúng.
+# API gửi OTP trả response trước khi thư được gửi; kiểm tra outbox/log khi dùng MAIL_DRIVER=log,
+# và chỉ gửi lại sau cooldown 60 giây nếu email chưa tới.
 ### Giá trị cá nhân/test: chỉ giá trị không nhạy cảm; không điền thông tin thật
 @customerName = Test Customer
 @adminName = Admin Test

@@ -6,7 +6,9 @@ namespace App\Services;
 use App\Services\Mail\OtpSenderInterface;
 use DateInterval;
 use DateTimeImmutable;
+use Logger;
 use PDO;
+use Response;
 use RuntimeException;
 use Throwable;
 
@@ -118,20 +120,69 @@ final class OtpService
             throw $error;
         }
 
-        try {
-            $this->sender->send($email, $otp, $purpose);
-        } catch (Throwable $error) {
-            $invalidateSentOtp = $this->pdo->prepare(
-                'UPDATE otp_xac_thuc SET da_su_dung = 1 WHERE id = ?'
-            );
-            $invalidateSentOtp->execute([$insertedId]);
-            throw new RuntimeException('OTP_SEND_FAILED');
-        }
+        Response::afterResponse(function () use ($insertedId, $email, $otp, $purpose): void {
+            $this->dispatch($insertedId, $email, $otp, $purpose);
+        });
 
         return [
             'expires_in_seconds' => $ttl,
             'expires_at' => $expiresAt->format(DATE_ATOM),
         ];
+    }
+
+    private function dispatch(int $otpId, string $email, string $otp, string $purpose): void
+    {
+        $startedAt = hrtime(true);
+        $transactionStarted = false;
+        try {
+            $this->pdo->beginTransaction();
+            $transactionStarted = true;
+            $active = $this->pdo->prepare(
+                'SELECT id FROM otp_xac_thuc
+                 WHERE id = ? AND email = ? AND muc_dich = ?
+                   AND da_su_dung = 0 AND het_han_luc > NOW()
+                 FOR UPDATE'
+            );
+            $active->execute([$otpId, $email, $purpose]);
+            if ($active->fetchColumn() === false) {
+                $this->pdo->rollBack();
+                return;
+            }
+
+            $latest = $this->pdo->prepare(
+                'SELECT id FROM otp_xac_thuc
+                 WHERE email = ? AND muc_dich = ?
+                 ORDER BY id DESC LIMIT 1'
+            );
+            $latest->execute([$email, $purpose]);
+            if ((int) $latest->fetchColumn() !== $otpId) {
+                $this->pdo->rollBack();
+                return;
+            }
+
+            $this->sender->send($email, $otp, $purpose);
+            $this->pdo->commit();
+            $transactionStarted = false;
+            Logger::write(
+                'otp_performance.log',
+                'event=otp_dispatch purpose=' . $purpose
+                    . ' total_ms=' . round((hrtime(true) - $startedAt) / 1_000_000, 2)
+                    . ' result=sent'
+            );
+        } catch (Throwable) {
+            if ($transactionStarted && $this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            Logger::error(
+                'OTP_SEND_FAILED purpose=' . preg_replace('/[^A-Z_]/', '', $purpose)
+            );
+            Logger::write(
+                'otp_performance.log',
+                'event=otp_dispatch purpose=' . preg_replace('/[^A-Z_]/', '', $purpose)
+                    . ' total_ms=' . round((hrtime(true) - $startedAt) / 1_000_000, 2)
+                    . ' result=failed'
+            );
+        }
     }
 
     public function resend(
