@@ -1,8 +1,11 @@
 # Send theo thứ tự: GET /api/csrf → đăng nhập → verify-otp (Admin) → thao tác Admin.
-# Với mỗi POST/PUT/PATCH/DELETE, lấy CSRF mới bằng GET /api/csrf ngay trước khi gửi
-# và dùng token mới nhất cùng cookie session hiện hành. Chỉ ca kiểm thử CSRF cũ
-# bên dưới cố ý dùng token đã lưu để xác nhận request bị từ chối.
+# Checkout Customer: đăng ký/xác nhận OTP hoặc đăng nhập → lấy csrfForCheckoutPreview → preview
+# → lấy csrfForCreateOrder hoặc csrfForClickCollectOrder mới → tạo đơn.
+# Với mỗi POST/PUT/PATCH/DELETE có session, lấy CSRF mới bằng GET /api/csrf ngay trước
+# khi gửi. Các ca logout không session hoặc cố ý thiếu/sai CSRF được ghi chú riêng.
 # Các giá trị nhạy cảm được hỏi bằng # @prompt ngay trước request cần chúng.
+# API gửi OTP trả response trước khi thư được gửi; kiểm tra outbox/log khi dùng MAIL_DRIVER=log,
+# và chỉ gửi lại sau cooldown 60 giây nếu email chưa tới.
 ### Giá trị cá nhân/test: chỉ giá trị không nhạy cảm; không điền thông tin thật
 @customerName = Test Customer
 @adminName = Admin Test
@@ -19,6 +22,12 @@
 @cartProductId =
 @cartQuantity = 1
 @cartUpdatedQuantity = 2
+@orderReceiverName =
+@orderReceiverPhone =
+@orderAddress =
+@orderExpectedTotal =
+@clickCollectAppointment =
+@orderIdempotencyKey =
 @nearExpiryProductId =
 @searchTerm = sua
 @newCategoryName =
@@ -36,11 +45,15 @@
 @adjustReason =
 @promotionCode =
 @promotionTitle =
-@deliveryAreaId = 1
+# Fill from GET /api/shipping/areas or GET /api/admin/delivery-areas after seeding
+@deliveryAreaId =
 @deliveryAreaProvince =
 @deliveryAreaDistrict =
 @deliveryAreaWard =
 @deliveryAreaDistanceKm =
+
+### Logout không có session - 200, chạy trong cookie jar mới/đã xóa cookie
+POST http://localhost/monsmokee/backend/public/api/auth/logout
 
 ### Public catalog: danh sách danh mục
 GET http://localhost/monsmokee/backend/public/api/categories
@@ -81,7 +94,7 @@ GET http://localhost/monsmokee/backend/public/api/shipping/areas
 ### Lọc khu vực theo tỉnh/quận huyện
 GET http://localhost/monsmokee/backend/public/api/shipping/areas?tinh=Qu%E1%BA%A3ng%20B%C3%ACnh&quan_huyen=TP.%20%C4%90%E1%BB%93ng%20H%E1%BB%9Bi
 
-### Thông tin cửa hàng cho footer và Click & Collect
+### Thông tin cửa hàng; hotline có thể null nếu STORE_HOTLINE chưa được cấu hình hợp lệ
 GET http://localhost/monsmokee/backend/public/api/store-info
 
 ### 1. Lấy CSRF token; REST Client cần giữ cookie session
@@ -117,6 +130,58 @@ X-CSRF-Token: {{csrf.response.body.data.csrf_token}}
 ### Xóa toàn bộ giỏ hiện hành
 DELETE http://localhost/monsmokee/backend/public/api/cart
 X-CSRF-Token: {{csrf.response.body.data.csrf_token}}
+
+### Customer checkout preview - cần Customer đăng nhập, GET CSRF mới ngay trước POST
+# @name csrfForCheckoutPreview
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+POST http://localhost/monsmokee/backend/public/api/checkout/preview
+Content-Type: application/json
+X-CSRF-Token: {{csrfForCheckoutPreview.response.body.data.csrf_token}}
+
+{
+  "hinh_thuc_nhan": "GIAO_HANG",
+  "khu_vuc_id": {{deliveryAreaId}}
+}
+
+### Tạo đơn giao hàng - chỉ gửi thông tin nhận; không gửi giá hoặc phí từ client
+# Lấy CSRF mới ngay trước POST. Có thể thêm "tong_tien_ky_vong": {{orderExpectedTotal}} vào body.
+# Có thể thêm header Idempotency-Key: {{orderIdempotencyKey}} sau khi điền biến để thử gửi trùng.
+# @name csrfForCreateOrder
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+POST http://localhost/monsmokee/backend/public/api/orders
+Content-Type: application/json
+X-CSRF-Token: {{csrfForCreateOrder.response.body.data.csrf_token}}
+
+{
+  "hinh_thuc_nhan": "GIAO_HANG",
+  "ten_nguoi_nhan": "{{orderReceiverName}}",
+  "so_dien_thoai": "{{orderReceiverPhone}}",
+  "dia_chi": "{{orderAddress}}",
+  "khu_vuc_id": {{deliveryAreaId}},
+  "phuong_thuc_thanh_toan": "COD"
+}
+
+### Tạo đơn Click & Collect; lich_hen dùng YYYY-MM-DDTHH:mm trong khung giờ cửa hàng
+# Lấy CSRF mới ngay trước POST; lấy preview mới trước khi xác nhận tổng.
+# @name csrfForClickCollectOrder
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+POST http://localhost/monsmokee/backend/public/api/orders
+Content-Type: application/json
+X-CSRF-Token: {{csrfForClickCollectOrder.response.body.data.csrf_token}}
+
+{
+  "hinh_thuc_nhan": "CLICK_COLLECT",
+  "ten_nguoi_nhan": "{{orderReceiverName}}",
+  "so_dien_thoai": "{{orderReceiverPhone}}",
+  "phuong_thuc_thanh_toan": "COD",
+  "lich_hen": "{{clickCollectAppointment}}"
+}
 
 ### Báo phí ship tạm tính; tiền hàng VND sau giảm
 POST http://localhost/monsmokee/backend/public/api/shipping/quote
@@ -415,6 +480,16 @@ X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
 
 ### Customer không được vào Admin - 403
 GET http://localhost/monsmokee/backend/public/api/admin/me
+
+### Customer logout thiếu CSRF khi session còn đăng nhập - 403
+POST http://localhost/monsmokee/backend/public/api/auth/logout
+
+### Customer logout với CSRF hợp lệ - 200
+POST http://localhost/monsmokee/backend/public/api/auth/logout
+X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
+
+### Sau Customer logout, auth/me - 401
+GET http://localhost/monsmokee/backend/public/api/auth/me
 
 ### Logout Customer trước khi thử Admin
 POST http://localhost/monsmokee/backend/public/api/auth/logout
@@ -801,25 +876,31 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
   "otp": "{{adminOtp}}"
 }
 
+### Logout Admin thiếu CSRF khi session còn hợp lệ - 403 CSRF_INVALID
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
+
+### Logout Admin sai CSRF khi session còn hợp lệ - 403 CSRF_INVALID
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
+X-CSRF-Token: {{csrfForCustomerLogin.response.body.data.csrf_token}}
+
 ### 12. Logout Admin - 200
 POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
 X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
-###
-# @name csrfAfterAdminLogout
-GET http://localhost/monsmokee/backend/public/api/csrf
+### Lặp logout sau khi cookie bị xóa - 200, không cần CSRF
+POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
 
 ### Sau logout, Admin me - 401
 GET http://localhost/monsmokee/backend/public/api/admin/me
 
-### Logout với CSRF cũ - phải trả 403, errors.code=CSRF_INVALID
+###
+### Logout không session hoặc dùng riêng cookie Admin đã hết idle 30 phút - 200
+# Để kiểm tra idle thật, chạy request độc lập với cookie Admin đã idle quá 30 phút.
 POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
-X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
-### Logout với phiên Admin hết hạn sau 30 phút không hoạt động - 401 SESSION_EXPIRED
-# Dùng cookie session đã hết hạn; endpoint xóa cookie và buộc đăng nhập lại.
-POST http://localhost/monsmokee/backend/public/api/admin/auth/logout
-X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
+###
+# @name csrfAfterAdminLogout
+GET http://localhost/monsmokee/backend/public/api/csrf
 
 ### Resend khi không có pending - 401
 POST http://localhost/monsmokee/backend/public/api/admin/auth/otp/resend

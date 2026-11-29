@@ -96,7 +96,7 @@ final class CartTestPdo extends PDO
 
 final class CartTestOtpSender implements OtpSenderInterface
 {
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
     }
 }

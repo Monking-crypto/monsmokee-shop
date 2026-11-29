@@ -3,9 +3,6 @@ declare(strict_types=1);
 
 namespace App\Services\Mail;
 
-use Exception;
-use RuntimeException;
-
 final class MultiRecipientOtpSender implements OtpSenderInterface
 {
     public function __construct(
@@ -14,27 +11,24 @@ final class MultiRecipientOtpSender implements OtpSenderInterface
     ) {
     }
 
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
+        $additionalRecipients = $purpose === 'DANG_NHAP_ADMIN'
+            ? $this->additionalRecipients
+            : [];
         $recipients = array_values(array_unique([
-            strtolower(trim($email)),
             ...array_map(
                 static fn(string $recipient): string => strtolower(trim($recipient)),
-                $this->additionalRecipients
+                is_array($email) ? $email : [$email]
+            ),
+            ...array_map(
+                static fn(string $recipient): string => strtolower(trim($recipient)),
+                $additionalRecipients
             ),
         ]));
-        $sent = false;
-        foreach ($recipients as $recipient) {
-            try {
-                $this->sender->send($recipient, $otp, $purpose);
-                $sent = true;
-            } catch (Exception) {
-                continue;
-            }
+        if ($recipients === []) {
+            throw new \RuntimeException('OTP_SEND_FAILED');
         }
-
-        if (!$sent) {
-            throw new RuntimeException('OTP_SEND_FAILED');
-        }
+        $this->sender->send($recipients, $otp, $purpose);
     }
 }

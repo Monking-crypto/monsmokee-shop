@@ -19,6 +19,7 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
    - MySQL: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`.
    - Tài khoản Admin: `ADMIN_PHONE`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`.
    - Email OTP: để `MAIL_DRIVER=log` khi phát triển cục bộ; nếu dùng Gmail SMTP, cấu hình `MAIL_DRIVER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_FROM_NAME` theo mục bên dưới.
+   - Hotline cửa hàng: cấu hình tùy chọn `STORE_HOTLINE` trong `backend/.env`; chỉ giữ chữ số và dấu `+`, độ dài hợp lệ 8–15 chữ số, dấu `+` nếu có phải ở đầu. Nếu thiếu hoặc sai định dạng, `GET /api/store-info` trả `hotline: null`.
    - Email OTP Admin phụ là tùy chọn: `ADMIN_OTP_EXTRA_EMAILS` nhận tối đa hai email phân tách bằng dấu phẩy. Chỉ cấu hình hộp thư thuộc người quản trị. Gửi OTP đến nhiều hộp thư làm tăng bề mặt rủi ro và nên tránh nếu không cần.
    - Session: `SESSION_NAME`, `SESSION_LIFETIME_SECONDS`, `SESSION_IDLE_TIMEOUT_SECONDS` (mặc định 2 giờ), `ADMIN_SESSION_IDLE_TIMEOUT_SECONDS` (mặc định 30 phút).
    Không commit `backend/.env`; file này chứa thông tin riêng.
@@ -31,11 +32,13 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
 5. Mở XAMPP Control Panel và bật Apache cùng MySQL. Mở phpMyAdmin rồi import theo thứ tự:
    1. `database/schema.sql`
    2. `database/seed.sql`
-   3. `database/seed_khu_vuc.sql`
-   4. `database/seed_demo.sql` (tùy chọn, dữ liệu dựng giao diện)
-   5. Các file trong `database/migrations/`, sắp theo tên tăng dần (ví dụ `001_...sql`, `002_...sql`) và chạy lần lượt.
+   3. Các file trong `database/migrations/`, sắp theo tên tăng dần (ví dụ `001_...sql`, `002_...sql`) và chạy lần lượt.
+   4. `database/seed_khu_vuc.sql` (sau migration `006_delivery_area_unique.sql`)
+   5. `database/seed_demo.sql` (tùy chọn, dữ liệu dựng giao diện)
 
-   Migration `001_otp_dang_nhap_admin.sql` thêm mục đích đăng nhập Admin; `002_danh_muc_trang_thai.sql` thêm cờ ẩn/hiện danh mục; `003_stock_receipts.sql` thêm thông tin phiếu nhập và số lô; `004_promotion_pinned_products.sql` phân biệt sản phẩm ghim/ngẫu nhiên; `005_password_reset_tickets.sql` thêm vé đặt lại mật khẩu; `006_delivery_area_unique.sql` chống trùng khu vực giao hàng; `007_inventory_adjustment_and_batch_dates.sql` bảo đảm ngưỡng tồn tối thiểu và cho phép lô cũ chưa có ngày sản xuất/hạn dùng. Các migration có thể chạy lại an toàn. Với CSDL mới, chạy sau các file seed; với CSDL đã tồn tại, chọn database `monsmokee` trong phpMyAdmin, mở tab **SQL** và chạy lần lượt theo tên. **Lưu ý:** `schema.sql` có lệnh xóa và tạo lại database `monsmokee`; không import vào database đang có dữ liệu cần giữ.
+   Migration `001_otp_dang_nhap_admin.sql` thêm mục đích đăng nhập Admin; `002_danh_muc_trang_thai.sql` thêm cờ ẩn/hiện danh mục; `003_stock_receipts.sql` thêm thông tin phiếu nhập và số lô; `004_promotion_pinned_products.sql` phân biệt sản phẩm ghim/ngẫu nhiên; `005_password_reset_tickets.sql` thêm vé đặt lại mật khẩu; `006_delivery_area_unique.sql` chống trùng khu vực giao hàng; `007_inventory_adjustment_and_batch_dates.sql` bảo đảm ngưỡng tồn tối thiểu và cho phép lô cũ chưa có ngày sản xuất/hạn dùng; `008_checkout_orders.sql` thêm hình thức nhận hàng, phương thức thanh toán, snapshot địa chỉ/dòng hàng, lịch sử trạng thái và khóa idempotency cho đặt đơn. Các migration có thể chạy lại an toàn. Với CSDL mới, chạy migration sau schema/seed cơ sở và trước `seed_khu_vuc.sql`; với CSDL đã tồn tại, chọn database `monsmokee` trong phpMyAdmin, mở tab **SQL** và chạy migration lần lượt theo tên. Sau migration 006, có thể nạp lại `database/seed_khu_vuc.sql` trong phpMyAdmin để thêm/cập nhật khoảng cách và trạng thái theo địa chỉ duy nhất. Seed này dùng upsert, không xóa các khu vực khác hoặc các bản ghi cũ có tên khác. **Lưu ý:** `schema.sql` có lệnh xóa và tạo lại database `monsmokee`; không import vào database đang có dữ liệu cần giữ.
+
+   Với database đang chạy, hãy tự cập nhật từng khu vực hiện có bằng giao diện Admin > Khu vực giao hàng: sửa khoảng cách/trạng thái theo bảng mới và tắt các khu vực không còn phục vụ. Không import lại `schema.sql`; seed upsert không tự loại bỏ các bản ghi khu vực cũ có tên khác.
 6. Từ thư mục gốc dự án, chạy `php database/seed_admin.php`. Script tạo/cập nhật Admin từ `ADMIN_*` trong `backend/.env`; mật khẩu được băm bcrypt trước khi lưu.
 7. Kiểm tra API bằng trình duyệt hoặc lệnh:
    ```text
@@ -46,6 +49,8 @@ Website tạp hóa MON SMOKEE xây dựng bằng PHP thuần, MySQL và Bootstra
 9. Trang Admin: `http://localhost/monsmokee/frontend/admin/login.html`.
 
 Mặc định OTP dùng `MAIL_DRIVER=log`, mã OTP nằm trong `backend/storage/mail_outbox/*.txt` và `backend/storage/logs/otp.log`.
+
+Các API OTP trả response trước khi gửi thư để không chờ SMTP. HTTP 200 nghĩa là yêu cầu OTP đã được lưu và chấp nhận; email có thể tới sau. Nếu chưa nhận được email, người dùng có thể gửi lại sau cooldown 60 giây. Lỗi gửi được ghi bằng mã `OTP_SEND_FAILED`, không kèm OTP, email đầy đủ hoặc chi tiết SMTP; OTP đã lưu vẫn còn hiệu lực.
 
 ## Gửi OTP thật bằng Gmail SMTP
 
@@ -68,6 +73,7 @@ Mặc định OTP dùng `MAIL_DRIVER=log`, mã OTP nằm trong `backend/storage/
    ```text
    php backend/scripts/test_email.php recipient@example.com
    ```
+   Script in thời gian kết nối, xác thực, gửi và tổng (ms), đồng thời ghi số liệu không nhạy cảm vào `backend/storage/logs/otp_performance.log`. Chỉ dùng địa chỉ kiểm thử thuộc quyền kiểm soát của bạn. SMTP timeout là 10 giây; dùng TLS trên cổng 587 hoặc SSL trên cổng 465. Trên Windows, nếu phân giải được IPv4 thì kết nối ưu tiên IPv4, nhưng chứng chỉ vẫn được xác minh theo tên máy chủ SMTP.
 6. Không commit `backend/.env`, không chia sẻ App Password qua chat và không đưa mật khẩu vào lệnh hoặc tài liệu. Các giá trị trong `backend/.env.example` đều là placeholder giả.
 
 Lệnh kiểm tra gửi thư chỉ xác nhận cấu hình SMTP; nó không tạo tài khoản hay OTP trong CSDL.

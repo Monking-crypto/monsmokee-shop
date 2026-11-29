@@ -26,7 +26,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - CSRF không hợp lệ trả `403` với `errors.code = "CSRF_INVALID"`.
 - Giữ cookie session do server trả về xuyên suốt các request; trình duyệt cùng origin tự gửi cookie, REST Client/cURL cần bật cookie jar. Tên mặc định là `MONSMOKEESID`.
 - Cookie được đặt `HttpOnly`, `SameSite=Lax`, bật `Secure` khi ứng dụng chạy HTTPS. Thời hạn session mặc định 2 giờ; timeout không hoạt động mặc định là 2 giờ cho Customer và 30 phút cho Admin.
-- Logout xóa session và cookie. Sau logout, gọi lại `/api/csrf` để lấy token cho session mới.
+- `POST /api/auth/logout` và `/api/admin/auth/logout` cùng xóa toàn bộ session/cookie; cả hai idempotent và trả `200` khi không có session, session hết hạn hoặc đang chờ OTP. Khi session còn dữ liệu (kể cả giỏ guest/pending OTP), cần CSRF hợp lệ; không có dữ liệu session thì không yêu cầu CSRF. Giỏ Customer lưu trong CSDL không bị xóa. Sau logout, `/api/auth/me` và `/api/admin/me` trả `401`; gọi lại `/api/csrf` để tạo session mới.
 - Các request POST bên dưới cần `Content-Type: application/json` và `X-CSRF-Token`, trừ khi có ghi chú khác.
 
 ## Quy tắc đăng ký, mật khẩu và OTP
@@ -35,6 +35,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - Mật khẩu đăng ký phải có tối thiểu 8 ký tự, ít nhất một chữ thường và một chữ số. Mật khẩu đăng nhập chỉ cần không rỗng; quy tắc độ mạnh không áp dụng khi đăng nhập.
 - OTP gồm 6 chữ số, hiệu lực 5 phút, dùng một lần; tối đa 5 lần nhập sai. Có thể yêu cầu gửi lại sau 60 giây; tối đa 5 lần gửi trong một giờ cho email/mục đích và IP.
 - OTP không có trong response. Với `MAIL_DRIVER=log`, xem thư thử trong `backend/storage/mail_outbox/`.
+- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
 - Đăng nhập Admin cũng có hai bước: `admin/auth/login` gửi OTP tới email lấy từ tài khoản trong CSDL, sau đó `admin/auth/verify-otp` hoàn tất đăng nhập. Request không nhận email Admin.
 
 ## 1. Lấy CSRF token
@@ -90,7 +91,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `422` dữ liệu/độ mạnh mật khẩu không hợp lệ; `409` SĐT hoặc email đã tồn tại; `429` cooldown hoặc vượt giới hạn gửi; `500` không gửi được email.
+**Lỗi:** `403` CSRF không hợp lệ; `422` dữ liệu/độ mạnh mật khẩu không hợp lệ; `409` SĐT hoặc email đã tồn tại; `429` cooldown hoặc vượt giới hạn gửi. Email được gửi sau response nên lỗi SMTP không đổi response `200`; người dùng có thể gửi lại sau cooldown.
 
 ## 3. Xác nhận đăng ký Customer
 
@@ -155,7 +156,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `404` không có yêu cầu đăng ký chờ xác thực; `409` email đã đăng ký; `422` email không hợp lệ; `429` cooldown/giới hạn gửi; `500` lỗi gửi email.
+**Lỗi:** `403` CSRF không hợp lệ; `404` không có yêu cầu đăng ký chờ xác thực; `409` email đã đăng ký; `422` email không hợp lệ; `429` cooldown/giới hạn gửi. `200` xác nhận yêu cầu gửi lại đã được chấp nhận; email có thể đến sau response.
 
 ## 5. Đăng nhập chung Customer và Admin
 
@@ -210,16 +211,16 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 
 Trạng thái chờ OTP không tạo `user_id`, không được coi là phiên Customer/Admin và không truy cập được `/api/auth/me`, `/api/admin/me` hoặc các route nghiệp vụ cần đăng nhập.
 
-**Lỗi:** `403` tài khoản Customer/Admin bị khóa hoặc CSRF không hợp lệ; `401` sai SĐT, sai mật khẩu hoặc SĐT không tồn tại dùng chung một thông báo; `422` dữ liệu đăng nhập rỗng/không hợp lệ; `429` vượt giới hạn 5 lần sai hoặc cooldown OTP, kèm `errors.retry_after`; `500` lỗi gửi email.
+**Lỗi:** `403` tài khoản Customer/Admin bị khóa hoặc CSRF không hợp lệ; `401` sai SĐT, sai mật khẩu hoặc SĐT không tồn tại dùng chung một thông báo; `422` dữ liệu đăng nhập rỗng/không hợp lệ; `429` vượt giới hạn 5 lần sai hoặc cooldown OTP, kèm `errors.retry_after`. Với Admin hợp lệ, `200` xác nhận trạng thái chờ OTP được tạo; email gửi sau response.
 
 ## 6. Đăng xuất
 
 ### `POST /api/auth/logout`
 
-**Headers:** `X-CSRF-Token: {{csrf_token}}`
+**Headers:** `X-CSRF-Token: {{csrf_token}}` khi session còn dữ liệu; không cần header nếu không có session hoặc session đã hết hạn.
 **Body:** Không có.
 
-**Response — 200** (idempotent, kể cả khi chưa đăng nhập)
+**Response — 200** (idempotent: session Customer/Admin, session guest, pending OTP, session hết hạn, không có session, hoặc gọi lặp lại)
 
 ```json
 {
@@ -230,7 +231,9 @@ Trạng thái chờ OTP không tạo `user_id`, không được coi là phiên C
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ (`errors.code = "CSRF_INVALID"`).
+Session bị xóa hoàn toàn và cookie bị hết hạn theo cùng `path`, `domain`, `SameSite` và thuộc tính bảo mật đã cấu hình cho session. Dữ liệu giỏ của guest bị xóa cùng session; giỏ đã lưu trong bảng `gio_hang` của Customer được giữ nguyên. Logout Admin đang pending OTP cũng xóa trạng thái pending.
+
+**Lỗi:** `403` nếu session còn dữ liệu nhưng thiếu/sai CSRF (`errors.code = "CSRF_INVALID"`). Không có session hoặc session đã hết hạn thì không yêu cầu CSRF và vẫn trả `200`.
 
 ## 6A. Giỏ hàng
 
@@ -301,6 +304,130 @@ Các lỗi ghi: `403` CSRF không hợp lệ hoặc Admin đã xác thực; `422
 
 Sau khi Customer đăng nhập thành công (kể cả endpoint Admin cũ đang DEPRECATED) hoặc hoàn tất đăng ký, dòng giỏ session được gộp vào giỏ tài khoản, cộng số lượng trùng rồi kẹp theo tồn kho và `max_qty_per_line`. Response thành công có `data.cart_merge.adjusted_items` để báo dòng bị điều chỉnh; giỏ session bị xóa sau khi gộp thành công. Đăng nhập thất bại và Admin đang chờ OTP không gộp, không xóa giỏ session.
 
+## 6B. Xem trước thanh toán và đặt hàng (UC04)
+
+Hai endpoint chỉ dành cho Customer đã đăng nhập và đều cần cookie session cùng `X-CSRF-Token`. Admin, kể cả session đang chờ OTP, không được đặt hàng. Mọi giá được tính lại từ giỏ bằng `PromotionService`; phí giao hàng lấy từ `ShippingService`. Giá/phí/giảm giá/tổng tiền do client gửi không được dùng.
+
+### `POST /api/checkout/preview`
+
+Body giao hàng:
+
+```json
+{"hinh_thuc_nhan":"GIAO_HANG","khu_vuc_id":1}
+```
+
+Body Click & Collect:
+
+```json
+{"hinh_thuc_nhan":"CLICK_COLLECT"}
+```
+
+Response `200` chứa `items` (snapshot tạm thời theo giá hiện tại), `summary` (`tam_tinh`, `so_tien_duoc_giam`, `tong_tien_hang`, `phi_ship_tam_tinh`, `tong_thanh_toan`), `giao_hang` từ ShippingService và `phuong_thuc_thanh_toan_kha_dung`. Mọi giá trị tiền là số nguyên VND. COD chỉ khả dụng khi tiền hàng sau giảm đạt ngưỡng `cod_min_order` trong `backend/config/business.php`; khu vực giao hàng còn phải đáp ứng điều kiện của ShippingService. Có thể thêm `?now=YYYY-MM-DD` chỉ trong `APP_ENV=development` để kiểm tra khuyến mãi theo ngày.
+
+```json
+{
+  "success": true,
+  "message": "Tạm tính đơn hàng",
+  "data": {
+    "items": [{
+      "san_pham_id": 1,
+      "ten": "Tên sản phẩm",
+      "don_vi_tinh": "gói",
+      "so_luong": 2,
+      "gia_goc": 30000,
+      "phan_tram_giam": 0,
+      "gia_ban_hieu_luc": 30000,
+      "nhan_khuyen_mai": null,
+      "thanh_tien": 60000,
+      "con_hang": true,
+      "canh_bao": null
+    }],
+    "summary": {
+      "tam_tinh": 60000,
+      "so_tien_duoc_giam": 0,
+      "tong_tien_hang": 60000,
+      "phi_ship_tam_tinh": 15000,
+      "tong_thanh_toan": 75000
+    },
+    "giao_hang": {"giao_duoc": true, "cho_phep_cod": true},
+    "phuong_thuc_thanh_toan_kha_dung": ["COD"]
+  },
+  "errors": null
+}
+```
+
+### `POST /api/orders`
+
+Body giao hàng:
+
+```json
+{
+  "hinh_thuc_nhan": "GIAO_HANG",
+  "ten_nguoi_nhan": "Khách kiểm thử",
+  "so_dien_thoai": "{{receiver_phone}}",
+  "dia_chi": "Địa chỉ kiểm thử",
+  "khu_vuc_id": 1,
+  "phuong_thuc_thanh_toan": "COD",
+  "ghi_chu": "",
+  "tong_tien_ky_vong": 75000
+}
+```
+
+Body Click & Collect dùng `hinh_thuc_nhan: "CLICK_COLLECT"` và thêm `lich_hen` theo định dạng `YYYY-MM-DDTHH:mm`; lịch hẹn phải là ngày cửa hàng hoạt động, chưa qua và nằm trong một khung giờ nhận hàng. Giờ bắt đầu được tính hợp lệ, giờ kết thúc không bao gồm. `ten_nguoi_nhan`, `so_dien_thoai` (`^0\d{9}$`) và `phuong_thuc_thanh_toan: "COD"` là bắt buộc. Giao hàng yêu cầu thêm `dia_chi` và `khu_vuc_id`. Chỉ các trường này được dùng; mọi trường giá/phí/giảm giá/tổng khác do client gửi đều bị bỏ qua. `tong_tien_ky_vong` là tùy chọn để phát hiện giá đã đổi.
+
+Header `Idempotency-Key` tùy chọn, 1–128 ký tự chữ/số hoặc `._:-`; cùng user và key trong 10 phút sẽ trả đơn đã tạo trước đó thay vì tạo đơn mới. Khi đặt thành công, API khóa giỏ và sản phẩm trong transaction, kiểm tra trạng thái/tồn kho, lưu snapshot dòng hàng và địa chỉ, ghi lịch sử `CHO_XU_LY`, không trừ kho, rồi xóa giỏ trong cùng transaction. Lỗi giữa chừng rollback toàn bộ.
+
+Response thành công lần đầu là `201` với `data.order` và `data.idempotent: false`; gửi lại cùng key trong thời hạn trả `200` cùng đơn trước đó và `idempotent: true`.
+
+```json
+{
+  "success": true,
+  "message": "Đặt hàng thành công",
+  "data": {
+    "order": {
+      "id": 1,
+      "ma_don": "{{order_code}}",
+      "hinh_thuc_nhan": "GIAO_HANG",
+      "phuong_thuc_thanh_toan": "COD",
+      "trang_thai": "CHO_XU_LY",
+      "ten_nguoi_nhan": "{{receiver_name}}",
+      "so_dien_thoai": "{{receiver_phone}}",
+      "dia_chi": {
+        "chi_tiet": "Địa chỉ kiểm thử",
+        "tinh": "Quảng Bình",
+        "quan_huyen": "TP. Đồng Hới",
+        "phuong_xa": "Phú Hải",
+        "khu_vuc_id": 1,
+        "khoang_cach_km": 2.6
+      },
+      "lich_hen": null,
+      "items": [{
+        "san_pham_id": 1,
+        "ten": "Tên sản phẩm",
+        "don_vi_tinh": "gói",
+        "so_luong": 2,
+        "gia_goc": 30000,
+        "phan_tram_giam": 0,
+        "gia_ban_hieu_luc": 30000,
+        "thanh_tien": 60000
+      }],
+      "summary": {
+        "tong_tien_hang": 60000,
+        "so_tien_duoc_giam": 0,
+        "phi_ship_tam_tinh": 15000,
+        "tong_thanh_toan": 75000
+      }
+    },
+    "idempotent": false
+  },
+  "errors": null
+}
+```
+
+`409` khi `tong_tien_ky_vong` khác tổng mới trả `errors.code = "ORDER_TOTAL_CHANGED"` và `data.tong_thanh_toan_moi` để client hiển thị lại.
+
+**Lỗi:** `401` chưa đăng nhập hoặc phiên không hợp lệ; `403` sai vai trò hoặc CSRF (`errors.code = "CSRF_INVALID"`); `422` giỏ rỗng (`CART_EMPTY`), sản phẩm không còn bán/không đủ tồn (`PRODUCT_UNAVAILABLE`), COD không khả dụng, khu vực không giao được, thông tin nhận hàng hoặc lịch hẹn sai; `409` tổng tiền thay đổi; `429` vượt giới hạn đặt hàng theo tài khoản (mặc định 5 lần/10 phút, cấu hình `orders` trong `business.php`); `500` lỗi hệ thống. Kho không bị trừ khi khách đặt; việc xác nhận đơn và trừ kho thuộc bước Admin xử lý đơn.
+
 ## 7. Thông tin tài khoản hiện tại
 
 ### `GET /api/auth/me`
@@ -352,7 +479,7 @@ Sau khi Customer đăng nhập thành công (kể cả endpoint Admin cũ đang 
 ```
 
 Chỉ Customer đang hoạt động mới nhận OTP.
-**Lỗi:** `403` CSRF không hợp lệ; `500` lỗi hệ thống. Việc email không tồn tại hoặc thuộc Admin không làm thay đổi response 200 chung.
+**Lỗi:** `403` CSRF không hợp lệ; `500` lỗi hệ thống. Việc email không tồn tại hoặc thuộc Admin không làm thay đổi response 200 chung. Khi có Customer hợp lệ, thư OTP được gửi sau response; lỗi SMTP được ghi log chung và không làm lộ trạng thái tài khoản.
 
 ## 9. Xác nhận OTP quên mật khẩu — bước 2
 
@@ -472,7 +599,7 @@ Endpoint gộp này được giữ tương thích với frontend hiện tại. F
 }
 ```
 
-**Lỗi:** `403` CSRF không hợp lệ; `429` cooldown (60 giây) hoặc vượt giới hạn gửi (tối đa 5 lần/giờ theo email và IP); `500` lỗi hệ thống.
+**Lỗi:** `403` CSRF không hợp lệ; `429` cooldown (60 giây) hoặc vượt giới hạn gửi (tối đa 5 lần/giờ theo email và IP); `500` lỗi hệ thống. Response `200` được trả trước khi thư gửi xong.
 
 Các API `verify-otp`, `reset` và endpoint verify cũ được giới hạn tối đa 10 lần trong 15 phút theo mỗi email và IP. OTP vẫn tự vô hiệu sau 5 lần nhập sai. Ticket và OTP không được đặt trong URL.
 
@@ -512,7 +639,7 @@ Các API `verify-otp`, `reset` và endpoint verify cũ được giới hạn t�
 }
 ```
 
-**Lỗi:** `403` tài khoản bị khóa hoặc CSRF không hợp lệ; `401` SĐT/mật khẩu sai, SĐT không tồn tại hoặc tài khoản không phải Admin dùng chung thông báo sai thông tin; `422` dữ liệu không hợp lệ; `429` giới hạn 5 lần sai hoặc cooldown/gửi OTP; `500` lỗi gửi email.
+**Lỗi:** `403` tài khoản bị khóa hoặc CSRF không hợp lệ; `401` SĐT/mật khẩu sai, SĐT không tồn tại hoặc tài khoản không phải Admin dùng chung thông báo sai thông tin; `422` dữ liệu không hợp lệ; `429` giới hạn 5 lần sai hoặc cooldown/gửi OTP. Response `200` OTP pending được trả trước khi thư gửi xong.
 
 OTP được gửi cùng một mã tới email chính của tài khoản lấy từ CSDL và tối đa hai email phụ cấu hình tùy chọn bằng `ADMIN_OTP_EXTRA_EMAILS` trong `backend/.env`. Chỉ lưu một hash OTP; response chỉ trả email đã che. Cấu hình sai định dạng hoặc quá hai email sẽ làm cấu hình mail không hợp lệ. Không lưu địa chỉ phụ trong CSDL/code/tài liệu và không ghi email/OTP vào log.
 
@@ -574,11 +701,11 @@ OTP được gửi cùng một mã tới email chính của tài khoản lấy t
 }
 ```
 
-**Lỗi:** `401` không có pending/OTP chờ; `403` CSRF không hợp lệ hoặc tài khoản Admin không còn khả dụng; `429` cooldown hoặc vượt giới hạn gửi; `500` lỗi gửi email.
+**Lỗi:** `401` không có pending/OTP chờ; `403` CSRF không hợp lệ hoặc tài khoản Admin không còn khả dụng; `429` cooldown hoặc vượt giới hạn gửi. `200` xác nhận OTP mới đã được tạo; thư được gửi sau response.
 
 ### `POST /api/admin/auth/logout`
 
-Yêu cầu cookie session và `X-CSRF-Token`; không cần session Admin còn đăng nhập để gọi lại logout. Xóa session cùng cookie và trả `200` khi phiên đang hoạt động. Nếu CSRF cũ/không hợp lệ, trả `403` với `errors.code = "CSRF_INVALID"`. Nếu session Admin hết hạn do không hoạt động (mặc định 30 phút), trả `401` với `errors.code = "SESSION_EXPIRED"` và xóa cookie; frontend cần đăng nhập lại.
+Đây là alias logout Admin tương thích; hành vi giống `POST /api/auth/logout`. Khi session còn dữ liệu, kể cả session pending OTP, cần cookie session cùng `X-CSRF-Token` hợp lệ; thiếu/sai token trả `403` với `errors.code = "CSRF_INVALID"`. Không có session hoặc session Admin hết hạn do idle (mặc định 30 phút) thì không cần CSRF và trả `200`, đồng thời xóa mọi trạng thái session/cookie. Lặp lại vẫn trả `200`. Session DB cart của Customer không bị ảnh hưởng; sau logout, `GET /api/admin/me` và `GET /api/auth/me` trả `401`.
 
 ## 16. Thông tin Admin hiện tại
 
@@ -1100,8 +1227,8 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
         "id": 1,
         "tinh": "Quảng Bình",
         "quan_huyen": "TP. Đồng Hới",
-        "phuong_xa": "Phường Bắc Lý",
-        "khoang_cach_km": 4.5
+        "phuong_xa": "Phường Phú Hải",
+        "khoang_cach_km": 0.0
       }
     ]
   },
@@ -1130,7 +1257,7 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
     "ly_do": "Phí vận chuyển tạm tính theo khu vực",
     "cho_phep_cod": true,
     "ly_do_khong_cod": null,
-    "khoang_cach_km": 4.5,
+    "khoang_cach_km": 4.8,
     "giao_duoc": true
   },
   "errors": null
@@ -1139,11 +1266,13 @@ Trả danh sách khu vực đang hỗ trợ giao hàng dưới dạng danh sách
 
 Các ngưỡng được đọc từ `backend/config/business.php`: miễn phí nếu tiền hàng sau giảm đạt `free_ship_min_order` hoặc khoảng cách không vượt `free_ship_max_km`; ngoài hai điều kiện đó, phí chuẩn `fee_default` áp dụng từ `delivery_min_order` trở lên trong bán kính `max_service_km`. Đơn dưới ngưỡng giao tối thiểu và ở ngoài bán kính miễn phí chỉ hỗ trợ Click & Collect. Ngoài bán kính phục vụ hoặc khu vực tắt thì `giao_duoc=false`. COD chỉ được bật khi đạt `cod_min_order` và khu vực thuộc `service_area`; trường hợp khác trả lý do và gợi ý Click & Collect. Phí trả về chỉ là tạm tính, Admin chốt phí thực tế ở bước đơn hàng.
 
+Theo cấu hình hiện tại, khoảng cách đúng `2.5 km` được miễn phí; tại `2.6 km`, đơn từ `50.000` đến dưới `150.000 VND` chịu phí `15.000 VND`; từ `150.000 VND` được miễn phí trong toàn vùng phục vụ. `6.0 km` vẫn trong vùng, còn `6.1 km` và khu vực `ho_tro=0` không giao được bất kể giá trị đơn.
+
 **Lỗi:** `403` CSRF không hợp lệ; `422` ID khu vực hoặc tiền hàng không hợp lệ; `500` lỗi hệ thống.
 
 ### `GET /api/store-info`
 
-Trả `ten_cua_hang`, `dia_chi`, `hotline`, `gio_mo_cua` và `gio_dong_cua` từ cấu hình `store` trong `backend/config/business.php`. Response thành công là `200`; lỗi hệ thống là `500`.
+Trả tên, địa chỉ, hotline, giờ mở cửa và ngày hoạt động từ cấu hình `store` trong `backend/config/business.php`. Hotline được đọc từ biến môi trường tùy chọn `STORE_HOTLINE` qua lớp `Env`; server chỉ giữ chữ số và dấu `+`, chấp nhận 8–15 chữ số với dấu cộng tùy chọn ở đầu. Biến thiếu hoặc không hợp lệ trả `hotline: null`. `khung_gio_nhan_click_collect` liệt kê các khoảng giờ nhận hàng; hiện cửa hàng nhận từ 07:00–12:00 và 13:00–21:30 mỗi ngày từ Thứ 2 đến Chủ nhật. Response thành công là `200`; lỗi hệ thống là `500`.
 
 ```json
 {
@@ -1151,14 +1280,21 @@ Trả `ten_cua_hang`, `dia_chi`, `hotline`, `gio_mo_cua` và `gio_dong_cua` từ
   "message": "Thông tin cửa hàng",
   "data": {
     "ten_cua_hang": "MON SMOKEE",
-    "dia_chi": "(cập nhật) Đồng Hới, Quảng Bình",
-    "hotline": "(cập nhật)",
+    "dia_chi": "423 Quang Trung, Phường Phú Hải, TP. Đồng Hới",
+    "hotline": null,
     "gio_mo_cua": "07:00",
-    "gio_dong_cua": "21:30"
+    "gio_dong_cua": "21:30",
+    "ngay_hoat_dong": "Thứ 2 đến Chủ nhật",
+    "khung_gio_nhan_click_collect": [
+      {"gio_bat_dau": "07:00", "gio_ket_thuc": "12:00"},
+      {"gio_bat_dau": "13:00", "gio_ket_thuc": "21:30"}
+    ]
   },
   "errors": null
 }
 ```
+
+Đặt hotline tại `STORE_HOTLINE` trong `backend/.env` của môi trường triển khai; không ghi giá trị hotline vào mã nguồn, tài liệu, test hoặc `smoke.http`.
 
 ## 26. Admin quản lý khu vực giao hàng
 
@@ -1178,8 +1314,8 @@ Trả `200` và tất cả khu vực, gồm khu vực đang tắt:
         "id": 1,
         "tinh": "Quảng Bình",
         "quan_huyen": "TP. Đồng Hới",
-        "phuong_xa": "Phường Bắc Lý",
-        "khoang_cach_km": 4.5,
+        "phuong_xa": "Phường Phú Hải",
+        "khoang_cach_km": 0.0,
         "ho_tro": 1
       }
     ]

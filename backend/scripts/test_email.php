@@ -10,6 +10,9 @@ if (!is_file($autoload)) {
 
 require_once $autoload;
 require_once $backendRoot . '/core/Env.php';
+require_once $backendRoot . '/core/Logger.php';
+require_once $backendRoot . '/app/Services/Mail/OtpSenderInterface.php';
+require_once $backendRoot . '/app/Services/Mail/EmailOtpSender.php';
 
 $recipient = $argv[1] ?? '';
 if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
@@ -23,25 +26,14 @@ if ($config['driver'] !== 'smtp') {
     exit(2);
 }
 
-$smtp = $config['smtp'];
-$mailer = new PHPMailer\PHPMailer\PHPMailer(true);
-$mailer->isSMTP();
-$mailer->Host = $smtp['host'];
-$mailer->Port = $smtp['port'];
-$mailer->SMTPAuth = true;
-$mailer->Username = $smtp['user'];
-$mailer->Password = $smtp['pass'];
-$mailer->SMTPSecure = match ($smtp['encryption']) {
-    'tls' => PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS,
-    'ssl' => PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS,
-    default => throw new RuntimeException('MAIL_ENCRYPTION phải là tls hoặc ssl.'),
-};
-$mailer->CharSet = 'UTF-8';
-$mailer->setFrom($smtp['from'], $smtp['from_name']);
-$mailer->addAddress($recipient);
-$mailer->Subject = 'MON SMOKEE - SMTP test';
-$mailer->Body = 'This is a test email confirming the SMTP configuration.';
-$mailer->AltBody = $mailer->Body;
-$mailer->send();
+$sender = new App\Services\Mail\EmailOtpSender($config);
+try {
+    $sender->sendTest($recipient);
+} catch (Throwable) {
+    fwrite(STDOUT, json_encode($sender->lastTimings(), JSON_UNESCAPED_SLASHES) . PHP_EOL);
+    fwrite(STDERR, "SMTP test failed; details were recorded without recipient or server data.\n");
+    exit(1);
+}
 
+fwrite(STDOUT, json_encode($sender->lastTimings(), JSON_UNESCAPED_SLASHES) . PHP_EOL);
 fwrite(STDOUT, "Test email sent successfully.\n");

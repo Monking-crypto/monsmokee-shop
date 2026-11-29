@@ -5,7 +5,7 @@ namespace App\Services\Mail;
 
 final class LogOtpSender implements OtpSenderInterface
 {
-    public function send(string $email, string $otp, string $purpose): void
+    public function send(string|array $email, string $otp, string $purpose): void
     {
         $baseDir = dirname(__DIR__, 3);
         $mailDir = $baseDir . '/storage/mail_outbox';
@@ -26,8 +26,9 @@ final class LogOtpSender implements OtpSenderInterface
         };
         $stamp = date('YmdHis');
         $fileName = $stamp . '_' . bin2hex(random_bytes(4)) . '.txt';
+        $recipients = is_array($email) ? $email : [$email];
         $content = "MON SMOKEE - {$purposeText}\n"
-            . "Đến: {$email}\n"
+            . 'Đến: ' . implode(', ', $recipients) . "\n"
             . "OTP: {$otp}\n"
             . "Hiệu lực: 300 giây\n";
 
@@ -35,6 +36,7 @@ final class LogOtpSender implements OtpSenderInterface
         file_put_contents(
             $logDir . '/otp.log',
             '[' . date('Y-m-d H:i:s') . '] muc_dich=' . $purpose
+                . ' | recipient_count=' . count($recipients)
                 . ' | file=' . $fileName . PHP_EOL,
             FILE_APPEND | LOCK_EX
         );
