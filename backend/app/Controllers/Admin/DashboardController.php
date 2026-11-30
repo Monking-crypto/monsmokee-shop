@@ -1,9 +1,30 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Khung DashboardController | backend/app/Controllers/Admin/DashboardController.php
- * TRẠNG THÁI: CHƯA CODE (STUB) hoặc hạ tầng Giai đoạn tiếp theo
- * Quy tắc: dùng PDO prepared statements, Transaction khi cần, Response JSON thống nhất.
- * TODO: triển khai theo use case trong docs/MA_TRAN_USECASE.md và mục 9 của prompt.
- */
+namespace App\Controllers\Admin;
+
+use App\Services\AdminStatisticsException;
+use App\Services\AdminStatisticsService;
+use Logger;
+use Request;
+use Response;
+use Throwable;
+
+final class DashboardController
+{
+    public function __construct(private AdminStatisticsService $service)
+    {
+    }
+
+    public function index(Request $request, array $params = []): void
+    {
+        try {
+            Response::success('Tổng quan Dashboard', $this->service->dashboard());
+        } catch (AdminStatisticsException $error) {
+            Response::error($error->getMessage(), $error->httpStatus, $error->errors);
+        } catch (Throwable $error) {
+            Logger::error('Admin dashboard query failed: ' . $error::class);
+            Response::error('Không thể tải Dashboard lúc này', 500);
+        }
+    }
+}

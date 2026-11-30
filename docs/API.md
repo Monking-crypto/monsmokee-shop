@@ -35,7 +35,7 @@ Các giá trị `{{...}}` dưới đây là placeholder, cần thay bằng dữ 
 - Mật khẩu đăng ký phải có tối thiểu 8 ký tự, ít nhất một chữ thường và một chữ số. Mật khẩu đăng nhập chỉ cần không rỗng; quy tắc độ mạnh không áp dụng khi đăng nhập.
 - OTP gồm 6 chữ số, hiệu lực 5 phút, dùng một lần; tối đa 5 lần nhập sai. Có thể yêu cầu gửi lại sau 60 giây; tối đa 5 lần gửi trong một giờ cho email/mục đích và IP.
 - OTP không có trong response. Với `MAIL_DRIVER=log`, xem thư thử trong `backend/storage/mail_outbox/`.
-- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
+- Endpoint tạo/gửi OTP lưu OTP dạng hash rồi trả response trước khi email được gửi. Với response có thao tác gửi sau response, backend tắt `zlib.output_compression` và yêu cầu Apache `no-gzip` để `mod_deflate` không giữ kết nối/chờ callback hoàn tất; các response API khác không bị ảnh hưởng. Vì vậy `200` xác nhận yêu cầu đã được chấp nhận, không khẳng định thư đã tới; nếu chưa nhận được thư, có thể gửi lại sau cooldown 60 giây. Lỗi SMTP được ghi bằng mã chung `OTP_SEND_FAILED`; OTP đã lưu không bị vô hiệu chỉ vì email gửi lỗi.
 - Đăng nhập Admin cũng có hai bước: `admin/auth/login` gửi OTP tới email lấy từ tài khoản trong CSDL, sau đó `admin/auth/verify-otp` hoàn tất đăng nhập. Request không nhận email Admin.
 
 ## 1. Lấy CSRF token
@@ -1392,3 +1392,269 @@ Yêu cầu đúng vai trò đang đăng nhập; Admin phải hoàn thành OTP. C
 Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ thường và chữ số; phải khác mật khẩu hiện tại và khớp xác nhận. Body dùng `mat_khau_hien_tai`, `mat_khau_moi`, `xac_nhan_mat_khau_moi`. Mỗi lỗi validation trả trong `errors` theo đúng tên ô: `mat_khau_hien_tai` cho thiếu/sai mật khẩu hiện tại; `mat_khau_moi` cho mật khẩu yếu hoặc trùng mật khẩu hiện tại; `xac_nhan_mat_khau_moi` cho thiếu hoặc xác nhận không khớp. Có thể trả nhiều lỗi trường cùng lúc. Mật khẩu hiện tại sai trả `422` (không phải `401`). Sau tối đa 5 lần nhập sai trong 15 phút theo tài khoản, lần tiếp theo trả `429` và `errors.retry_after`. Đổi thành công trả `200`, `data: null`; server băm mật khẩu, tái tạo session ID và vô hiệu hóa reset ticket/OTP quên mật khẩu còn hiệu lực. Response không chứa mật khẩu hoặc hash.
 
 Lỗi chung: `422` dữ liệu/mật khẩu không hợp lệ; `401` chưa đăng nhập hoặc Admin đang chờ OTP; `403` Customer gọi route Admin hoặc CSRF sai; `429` vượt giới hạn mật khẩu hiện tại.
+
+## 28. Admin xử lý đơn hàng và xuất kho
+
+Tất cả route dưới đây yêu cầu Admin đã xác thực OTP; các route `PATCH` cần CSRF header. Mọi thay đổi trạng thái và kho được thực hiện trong transaction, lỗi SQL không được trả ra response.
+
+### `GET /api/admin/orders`
+
+Danh sách đơn mới nhất trước, phân trang bằng `page` (mặc định 1) và `per_page` (mặc định 20, tối đa 50). Lọc tùy chọn:
+
+- `trang_thai`: `CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`.
+- `hinh_thuc_nhan`: `GIAO_HANG` hoặc `CLICK_COLLECT`.
+- `tu_ngay`, `den_ngay`: `YYYY-MM-DD`, tính cả hai ngày.
+- `q`: tìm mã đơn, tên/SĐT người nhận hoặc tên/SĐT tài khoản khách.
+
+Trả `data.orders` và `data.pagination`. Tham số lọc không hợp lệ trả `422` với lỗi theo trường.
+
+### `GET /api/admin/orders/{id}`
+
+Trả `data.order`: thông tin khách và người nhận, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, các dòng hàng với giá snapshot, giảm giá/phí ship/tổng, phương thức thanh toán, lịch sử trạng thái và các lô/số lượng đã phân bổ khi xuất kho. Đơn không tồn tại trả `404`, `errors.code = ORDER_NOT_FOUND`.
+
+### `GET /api/admin/orders/summary`
+
+Trả số đơn theo từng trạng thái và tổng thanh toán các đơn `THANH_CONG` hoàn tất trong ngày (theo múi giờ cấu hình `Asia/Ho_Chi_Minh`).
+
+### `PATCH /api/admin/orders/{id}/confirm`
+
+Body rỗng. Chỉ xác nhận đơn `CHO_XU_LY`. Trong một transaction khóa đơn, sản phẩm và lô; bỏ qua lô đã hết hạn, trừ FEFO theo hạn gần nhất trước, ghi `don_hang_lo_hang`, lịch sử kho `BAN_HANG`, lịch sử đơn và thời điểm/người xác nhận. Giao hàng chuyển sang `DANG_GIAO`, Click & Collect chuyển sang `CHO_LAY_HANG`. Tồn kho chỉ bị trừ tại bước này.
+
+Thành công `200`. Thiếu tồn trả `409`, `errors.code = INSUFFICIENT_STOCK`, `errors.san_pham_thieu` là danh sách `{san_pham_id, ten_san_pham, can, con}`; toàn bộ giao dịch rollback. Xác nhận lặp hoặc trạng thái không hợp lệ trả `409`, `errors.code = ORDER_INVALID_TRANSITION` và `trang_thai_hien_tai`. Không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
+
+### `PATCH /api/admin/orders/{id}/complete`
+
+Body rỗng. Chỉ đơn đã xác nhận (`DANG_GIAO` hoặc `CHO_LAY_HANG`) mới hoàn tất; cập nhật `ngay_hoan_thanh`, người xử lý và lịch sử. Thành công `200`; trạng thái khác trả `409 ORDER_INVALID_TRANSITION`.
+
+### `PATCH /api/admin/orders/{id}/cancel`
+
+Body:
+
+```json
+{"ly_do": "{{cancel_reason}}"}
+```
+
+Lý do sau trim bắt buộc, tối đa 255 ký tự; thiếu/sai trả `422` với `errors.ly_do`. Đơn `THANH_CONG` hoặc `DA_HUY` không hủy lại được (`409 ORDER_INVALID_TRANSITION`). Nếu kho đã trừ, API khóa và hoàn đúng từng lô theo `don_hang_lo_hang`, cập nhật tồn sản phẩm, ghi lịch sử kho `HUY_DON` và lịch sử đơn trong cùng transaction. Thành công `200`; không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
+
+### Tự hủy Click & Collect
+
+`php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.
+
+## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C)
+
+Các API đơn hàng yêu cầu Customer đã đăng nhập; API ghi yêu cầu `X-CSRF-Token`. Khách chỉ truy cập đơn có `user_id` của chính phiên hiện hành.
+
+### `GET /api/orders`
+
+Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
+
+### `GET /api/orders/{id}`
+
+Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
+
+### `PATCH /api/orders/{id}/cancel`
+
+Body tùy chọn:
+
+```json
+{"ly_do": "Lý do kiểm thử"}
+```
+
+Chỉ đơn đang `CHO_XU_LY` và chưa trừ kho mới hủy được; lý do nếu gửi phải là chuỗi tối đa 255 ký tự sau khi loại thẻ HTML. Hủy ghi `DA_HUY` và lịch sử trong transaction, không thay đổi tồn kho. Khóa cùng dòng đơn bằng `SELECT ... FOR UPDATE` như luồng Admin 17A, vì vậy nếu Admin xác nhận trước thì request hủy nhận `409 ORDER_INVALID_TRANSITION`, kèm `trang_thai_hien_tai`; nếu khách hủy trước thì Admin không thể xác nhận đơn đã hủy. Lỗi trạng thái nhắc khách liên hệ cửa hàng, không hard-code hotline. Hủy lặp hoặc đơn đã xác nhận/hoàn tất trả `409`; đơn ngoài quyền sở hữu trả `404 ORDER_NOT_FOUND`.
+
+Không có API cho Customer tự đặt trạng thái khác. `401` chưa đăng nhập, `403` sai CSRF/vai trò, `422` lý do không hợp lệ.
+
+### `GET /api/products/{id}/reviews`
+
+Endpoint công khai cho sản phẩm đang hiển thị; phân trang bằng `page` và `per_page` (mặc định 10, tối đa 50). Chỉ lấy đánh giá đang hiển thị. `data.summary` có `diem_trung_binh` (null nếu chưa có), `tong_so` và `so_luong_theo_sao` cho đủ mức 1–5. Mỗi đánh giá chỉ có tên hiển thị đã che (ký tự đầu và `***`), số sao, nội dung, thời điểm; không trả email hoặc SĐT. Sản phẩm không tồn tại/đang ẩn trả `404 PRODUCT_NOT_FOUND`.
+
+`GET /api/products` và `GET /api/products/{id}` hiện không trả điểm đánh giá; dùng endpoint đánh giá riêng để không đổi response hiện có.
+
+### `POST /api/products/{id}/reviews`
+
+Yêu cầu Customer đăng nhập, CSRF và đã mua sản phẩm đó trong ít nhất một đơn `THANH_CONG`. Body:
+
+```json
+{"so_sao": 5, "binh_luan": "Đánh giá kiểm thử"}
+```
+
+`so_sao` là số nguyên 1–5; `binh_luan` tùy chọn, tối đa 1000 ký tự sau khi trim và bỏ thẻ HTML. Thành công trả `201`. Mỗi khách chỉ có một đánh giá cho mỗi sản phẩm, gắn với một đơn hoàn tất đủ điều kiện. Rate limit mặc định 5 lần tạo/15 phút theo khách, cấu hình tại `backend/config/business.php`.
+
+Lỗi: `401` chưa đăng nhập; `403 REVIEW_NOT_ALLOWED` chưa có đơn hoàn tất chứa sản phẩm; `403 CSRF_INVALID`; `409 REVIEW_ALREADY_EXISTS`; `422` sai sao/nội dung; `429 REVIEW_RATE_LIMITED`; `404 PRODUCT_NOT_FOUND`.
+
+### `PUT /api/products/{id}/reviews/me` và `DELETE /api/products/{id}/reviews/me`
+
+Chỉ sửa/xóa đánh giá của chính phiên Customer, đều cần CSRF. PUT nhận cùng body với POST và cập nhật số sao/nội dung; DELETE không cần body. Thành công `200`. Nếu khách chưa có đánh giá riêng cho sản phẩm (kể cả khi đánh giá thuộc khách khác) trả `404 REVIEW_NOT_FOUND`, không tiết lộ dữ liệu người khác. `422` body không hợp lệ; `401`/`403` theo phiên, vai trò và CSRF.
+
+### API Admin đánh giá
+
+Tất cả route yêu cầu Admin đã xác thực OTP; PATCH/DELETE còn yêu cầu CSRF.
+
+- `GET /api/admin/reviews`: phân trang, lọc tùy chọn bằng `san_pham_id`, `so_sao`, `trang_thai_hien_thi` (0/1). Trả đánh giá kèm thông tin cần cho kiểm duyệt.
+- `PATCH /api/admin/reviews/{id}/visibility`: body `{"trang_thai_hien_thi": 0}` để ẩn, `1` để hiện. Đánh giá ẩn không còn trong danh sách công khai và không được tính vào điểm trung bình/đếm sao.
+- `DELETE /api/admin/reviews/{id}`: xóa hẳn đánh giá.
+
+Mã lỗi chung Admin: `401` chưa đăng nhập, `403` sai vai trò/OTP hoặc CSRF, `404 REVIEW_NOT_FOUND`, `422` bộ lọc/trạng thái không hợp lệ.
+
+Migration `database/migrations/010_product_reviews.sql` bổ sung trạng thái hiển thị, thời điểm sửa và unique `(user_id, san_pham_id)` cho bảng đánh giá hiện có. Migration giữ dữ liệu hiện tại; nếu CSDL đã có nhiều đánh giá của cùng một khách cho cùng sản phẩm, cần xử lý trùng có kiểm soát trước khi thêm unique index. `database/schema.sql` đã đồng bộ cấu trúc mới.
+
+## 30. Dashboard và thống kê Admin (UC11)
+
+Tất cả endpoint trong mục này chỉ đọc dữ liệu và yêu cầu Admin đã đăng nhập, xác thực OTP đầy đủ (`AdminMiddleware`). Vì không có thao tác ghi, các GET không yêu cầu CSRF. Response dùng envelope chung; lỗi truy vấn chỉ trả thông báo chung, không trả SQL hoặc stack trace.
+
+### Quy ước thời gian và doanh thu
+
+- Múi giờ là `Asia/Ho_Chi_Minh` (`+07:00`); khoảng ngày tính cả `from` và `to`, truy vấn theo khoảng nửa mở từ 00:00 ngày `from` đến 00:00 ngày sau `to`.
+- Doanh thu chỉ cộng đơn `THANH_CONG`, theo `ngay_hoan_thanh`; đơn bị hủy, đang xử lý hoặc chưa hoàn tất không được tính.
+- `tien_hang` là tiền hàng sau giảm giá (`don_hang.tong_tien_hang`); `tong_thanh_toan` là tiền hàng sau giảm cộng phí vận chuyển (`don_hang.tong_thanh_toan`). Trường `doanh_thu` dùng cho biểu đồ tương thích giao diện hiện tại và bằng `tong_thanh_toan`.
+- `from` và `to` nếu có phải là ngày thực theo `YYYY-MM-DD`; khoảng tối đa 366 ngày, `from` không lớn hơn `to`. Nếu cả hai bỏ trống, mặc định 30 ngày gần nhất tính cả hôm nay. Nếu chỉ thiếu `from`, ngày bắt đầu là 29 ngày trước `to`; nếu chỉ thiếu `to`, dùng hôm nay. Sai định dạng, ngày không hợp lệ, khoảng đảo hoặc quá dài trả `422`, `errors` có lỗi theo từng trường.
+
+### `GET /api/admin/dashboard`
+
+Trả số liệu tổng quan trong một lần gọi. `data.kpi` có doanh thu và số đơn hoàn tất hôm nay/tháng này; số đơn theo trạng thái; khách mới hôm nay/tháng này và khách đang hoạt động; sản phẩm đang bán/sắp hết; số lô sắp hết hạn trong số ngày cấu hình (mặc định 10) và số lô hết hạn còn tồn. Trường `doanh_thu_hom_nay`/`doanh_thu_thang` tương thích giao diện hiện tại, còn các đối tượng `*_chi_tiet` tách `tien_hang`, `tong_thanh_toan` và `doanh_thu`.
+
+Các mảng `doanh_thu_7_ngay` và `doanh_thu_30_ngay` điền đủ ngày, kể cả ngày không có đơn. `top_ban_chay` là 5 sản phẩm theo số lượng trong 30 ngày gần nhất, chỉ tính đơn hoàn tất. `don_hang_moi` có tối đa 5 đơn mới nhất, tương thích field của dashboard hiện có. `canh_bao_kho.sap_het` và `canh_bao_kho.can_han` giới hạn 50 dòng; sản phẩm cận hạn được gộp theo sản phẩm và dùng hạn gần nhất. `khuyen_mai` có `ten` và `dang_chay`.
+
+Các mảng doanh thu trong ví dụ dưới đây được rút gọn; response thực tế luôn có đủ 7 và 30 ngày tương ứng.
+
+```json
+{
+  "success": true,
+  "message": "Tổng quan Dashboard",
+  "data": {
+    "kpi": {
+      "doanh_thu_hom_nay": 170000,
+      "doanh_thu_thang": 820000,
+      "doanh_thu_hom_nay_chi_tiet": {
+        "tien_hang": 150000,
+        "tong_thanh_toan": 170000,
+        "doanh_thu": 170000
+      },
+      "doanh_thu_thang_chi_tiet": {
+        "tien_hang": 760000,
+        "tong_thanh_toan": 820000,
+        "doanh_thu": 820000
+      },
+      "don_thanh_cong_hom_nay": 3,
+      "don_thanh_cong_thang": 12,
+      "so_don_theo_trang_thai": {
+        "CHO_XU_LY": 2,
+        "DANG_GIAO": 1,
+        "CHO_LAY_HANG": 1,
+        "THANH_CONG": 12,
+        "DA_HUY": 1
+      },
+      "don_cho_xu_ly": 2,
+      "don_cho_lay_hang": 1,
+      "khach_moi_hom_nay": 2,
+      "khach_moi_thang": 8,
+      "tong_khach_dang_hoat_dong": 40,
+      "san_pham_dang_ban": 60,
+      "san_pham_sap_het": 4,
+      "san_pham_can_han": 2,
+      "lo_sap_het_han_trong_10_ngay": 3,
+      "lo_da_het_han_con_ton": 1
+    },
+    "doanh_thu_7_ngay": [
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ],
+    "doanh_thu_30_ngay": [
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ],
+    "top_ban_chay": [
+      {"san_pham_id": 1, "ten_san_pham": "Sản phẩm kiểm thử", "so_luong_ban": 5, "luot_ban": 5, "doanh_thu": 150000}
+    ],
+    "don_hang_moi": [
+      {
+        "id": 101,
+        "ma_don_hang": "MS20261130ABC123",
+        "khach_hang": {"ho_ten": "Khách kiểm thử"},
+        "hinh_thuc_nhan": "giao_hang",
+        "tong": 170000,
+        "trang_thai": "thanh_cong",
+        "created_at": "2026-11-30 10:00:00"
+      }
+    ],
+    "canh_bao_kho": {"sap_het": [], "can_han": []},
+    "khuyen_mai": {"ten": null, "dang_chay": false}
+  },
+  "errors": null
+}
+```
+
+### `GET /api/admin/statistics/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD&group=day|month`
+
+`group` mặc định `day`. Trả `data.series`; mỗi phần tử theo ngày có `ngay`, theo tháng có `thang` (`YYYY-MM`), và cả hai loại đều có `tien_hang`, `tong_thanh_toan`, `doanh_thu`. Các ngày/tháng không có đơn vẫn xuất hiện với giá trị 0.
+
+```json
+{
+  "success": true,
+  "message": "Thống kê doanh thu",
+  "data": {
+    "from": "2026-11-29",
+    "to": "2026-11-30",
+    "group": "day",
+    "series": [
+      {"ngay": "2026-11-29", "tien_hang": 0, "tong_thanh_toan": 0, "doanh_thu": 0},
+      {"ngay": "2026-11-30", "tien_hang": 150000, "tong_thanh_toan": 170000, "doanh_thu": 170000}
+    ]
+  },
+  "errors": null
+}
+```
+
+### `GET /api/admin/statistics/top-products?from&to&limit&sort`
+
+`limit` mặc định 10, từ 1 đến 50; `sort` mặc định `quantity`, nhận `quantity` hoặc `revenue`. Chỉ đơn `THANH_CONG`, theo ngày hoàn tất. `data.products` gồm `san_pham_id`, `ten_san_pham`, `so_luong_ban`, `doanh_thu`; `doanh_thu` là tổng tiền dòng hàng theo snapshot sau khuyến mãi.
+
+### `GET /api/admin/statistics/orders?from&to`
+
+Thống kê đơn theo ngày tạo trong khoảng, trả tổng số đơn, `don_theo_trang_thai`, `don_theo_hinh_thuc_nhan`, `don_theo_phuong_thuc_thanh_toan`, số đơn hủy và `ty_le_huy_phan_tram`. Tỷ lệ hủy = đơn `DA_HUY` / tổng đơn trong khoảng × 100; nếu không có đơn, tỷ lệ là số 0.
+
+### `GET /api/admin/statistics/inventory`
+
+Không có tham số. `data.so_san_pham_theo_muc` gồm `tong_san_pham`, `het_hang`, `sap_het`, `du_hang`; mức sắp hết lấy từ `muc_ton_toi_thieu` của sản phẩm, được tạo mặc định từ `stock.low_stock_threshold_default` trong `backend/config/business.php`. `gia_tri_ton_kho_theo_gia_nhap` tính số lượng còn trong lô nhân giá nhập của phiếu hợp lệ; lô không có giá nhập được tính riêng trong `so_lo_chua_co_gia_nhap`. Danh sách sản phẩm sắp hết, lô sắp hết hạn và lô hết hạn còn tồn tối đa 50 dòng mỗi loại. Hạn sắp hết mặc định 10 ngày theo cấu hình khuyến mãi cận hạn.
+
+### `GET /api/admin/statistics/customers?from&to`
+
+Trả `khach_moi_theo_ngay` liên tục theo ngày và `top_khach_chi_tieu` tối đa 10 khách. Chi tiêu chỉ tính đơn `THANH_CONG` theo ngày hoàn tất trong khoảng; thông tin gồm họ tên, SĐT, số đơn, tổng chi và thời điểm mua gần nhất. SĐT đầy đủ chỉ được trả trong API Admin, phù hợp trang quản lý khách hàng hiện tại; không trả email, mật khẩu hoặc hash.
+
+**Lỗi chung:** `401` chưa đăng nhập; `403` sai vai trò hoặc Admin chưa xác thực OTP; `422` tham số không hợp lệ, ví dụ:
+
+```json
+{
+  "success": false,
+  "message": "Tham số thống kê không hợp lệ",
+  "data": null,
+  "errors": {
+    "from": "from phải theo định dạng YYYY-MM-DD",
+    "to": "Khoảng ngày không được vượt quá 366 ngày"
+  }
+}
+```
+
+## 31. Quản lý khách hàng Admin (UC10, Bước 20)
+
+Tất cả route yêu cầu Admin đã đăng nhập và xác thực OTP đầy đủ (`AdminMiddleware`). Các thao tác `PATCH` cần cookie session và `X-CSRF-Token` lấy từ `GET /api/csrf`. API chỉ chọn người dùng có vai trò `Customer`; không trả mật khẩu/hash và không cung cấp thao tác xóa, đổi email hoặc đổi mật khẩu khách.
+
+### `GET /api/admin/customers`
+
+Query tùy chọn: `page` (mặc định `1`), `per_page` (mặc định `20`, tối đa `50`), `q` (tìm họ tên/email/SĐT, tối đa 100 ký tự), `trang_thai` (`1` đang hoạt động hoặc `0` bị khóa), `sort` (`ngay_tao` hoặc `tong_chi`, mặc định `ngay_tao`) và `order` (`asc`/`desc`, mặc định `desc`). Chi tiêu chỉ cộng `don_hang.tong_thanh_toan` của đơn `THANH_CONG`; `so_don` đếm mọi trạng thái. Dữ liệu đơn được tổng hợp theo khách trong một truy vấn gộp.
+
+`data.customers[]` gồm `id`, mã hiển thị `ma_khach_hang` (`KH` + ID đệm số 0), `ho_ten`, `email`, `so_dien_thoai`, `trang_thai`, `trang_thai_tai_khoan`, `ngay_tao`, `so_don`, `so_don_thanh_cong`, `tong_chi` và `last_order`. `data.pagination` gồm `page`, `per_page`, `total`, `total_pages`.
+
+### `GET /api/admin/customers/{id}`
+
+Trả `data.customer` là hồ sơ không nhạy cảm, kèm metadata khóa/mở khóa; `data.statistics` gồm `tong_don`, số đơn `don_theo_trang_thai`, `tong_chi` chỉ từ đơn thành công, `don_gan_nhat`, `ngay_don_gan_nhat`, `so_danh_gia`; `data.recent_orders` tối đa 10 đơn mới nhất, chỉ gồm mã, ngày tạo, trạng thái và tổng thanh toán. ID không tồn tại hoặc không thuộc vai trò Customer trả `404` với `errors.code = CUSTOMER_NOT_FOUND`.
+
+### `PATCH /api/admin/customers/{id}/lock`
+
+Body JSON: `{"ly_do":"Lý do khóa"}`. Lý do bắt buộc, tối đa 255 ký tự. Transaction khóa dòng khách bằng `SELECT ... FOR UPDATE`, đặt `trang_thai = 0`, lưu lý do, Admin thực hiện và thời điểm. Khách bị khóa không thể đăng nhập bằng mật khẩu đúng; mật khẩu sai vẫn trả lỗi thông tin đăng nhập chung. Phiên Customer đang tồn tại bị hủy ở request được bảo vệ kế tiếp; đơn đang xử lý được giữ nguyên.
+
+### `PATCH /api/admin/customers/{id}/unlock`
+
+Không cần body. Transaction đặt `trang_thai = 1`, xóa lý do khóa và lưu Admin/thời điểm mở khóa. Khách có thể đăng nhập lại sau khi mở khóa.
+
+**Mã lỗi:** `401` chưa đăng nhập hoặc Admin chưa hoàn tất OTP; `403` không đủ vai trò hoặc CSRF sai; `404 CUSTOMER_NOT_FOUND` ID không tồn tại/không phải khách; `409 CUSTOMER_ALREADY_LOCKED` khóa lặp; `409 CUSTOMER_NOT_LOCKED` mở khóa tài khoản đang hoạt động; `422` tham số lọc hoặc lý do khóa không hợp lệ; `500` lỗi máy chủ với thông báo chung. Khóa/mở khóa ghi audit chỉ với Admin ID, hành động và ID khách; không ghi lý do hay dữ liệu hồ sơ vào log.
+
+Migration `database/migrations/012_admin_customer_lock.sql` bổ sung metadata khóa/mở khóa theo cách chạy lại an toàn; với database đang dùng, chạy migration 012 một lần theo hướng dẫn cài đặt (chạy lại cũng an toàn), không import lại `schema.sql`.

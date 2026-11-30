@@ -6,16 +6,16 @@ namespace App\Middleware;
 use Request;
 use Response;
 use Session;
+use PDO;
 
 /**
  * Chỉ cho phép các vai trò được khai báo truy cập route.
  */
 final class RoleMiddleware
 {
-    public static function handle(Request $request, string|array $allowedRoles): bool
+    public static function handle(Request $request, string|array $allowedRoles, ?PDO $pdo = null): bool
     {
-        if (!AuthMiddleware::isAuthenticated()) {
-            Response::error('Vui lòng đăng nhập để tiếp tục', 401);
+        if (!AuthMiddleware::handle($request, $pdo)) {
             return false;
         }
 

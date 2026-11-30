@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 /** @var Router $router */
 $adminDatabaseConfig = require dirname(__DIR__) . '/config/database.php';
+$adminAppConfig = require dirname(__DIR__) . '/config/app.php';
 $adminBusinessConfig = require dirname(__DIR__) . '/config/business.php';
 $adminMailConfig = require dirname(__DIR__) . '/config/mail.php';
 $adminDatabase = Database::connection($adminDatabaseConfig);
@@ -46,6 +47,26 @@ $promotionAdminController = new App\Controllers\Admin\PromotionAdminController(
     $adminBusinessConfig
 );
 $deliveryAreaAdminController = new App\Controllers\Admin\DeliveryAreaAdminController($adminDatabase);
+$orderAdminController = new App\Controllers\Admin\OrderAdminController(
+    new App\Services\OrderAdminService($adminDatabase, $adminBusinessConfig)
+);
+$reviewAdminController = new App\Controllers\Admin\ReviewAdminController(
+    new App\Services\ReviewService(
+        $adminDatabase,
+        $adminBusinessConfig,
+        new DateTimeZone($adminAppConfig['timezone'])
+    )
+);
+$adminStatisticsService = new App\Services\AdminStatisticsService(
+    $adminDatabase,
+    $adminBusinessConfig,
+    new DateTimeZone($adminAppConfig['timezone'])
+);
+$customerAdminController = new App\Controllers\Admin\CustomerAdminController(
+    new App\Services\CustomerAdminService($adminDatabase)
+);
+$dashboardController = new App\Controllers\Admin\DashboardController($adminStatisticsService);
+$statisticsController = new App\Controllers\Admin\StatisticsController($adminStatisticsService);
 $requireVerifiedAdmin = static fn(Request $request): bool =>
     App\Middleware\AdminMiddleware::handle($request);
 $requireAdminCsrf = static fn(Request $request): bool =>
@@ -207,6 +228,101 @@ $router->get(
 $router->post(
     '/api/admin/inventory/adjust',
     [$stockAdminController, 'adjust'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->get(
+    '/api/admin/orders',
+    [$orderAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/dashboard',
+    [$dashboardController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/revenue',
+    [$statisticsController, 'revenue'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/top-products',
+    [$statisticsController, 'topProducts'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/orders',
+    [$statisticsController, 'orders'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/inventory',
+    [$statisticsController, 'inventory'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/statistics/customers',
+    [$statisticsController, 'customers'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/customers',
+    [$customerAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/customers/{id}',
+    [$customerAdminController, 'show'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/customers/{id}/lock',
+    [$customerAdminController, 'lock'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/customers/{id}/unlock',
+    [$customerAdminController, 'unlock'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->get(
+    '/api/admin/orders/summary',
+    [$orderAdminController, 'summary'],
+    [$requireVerifiedAdmin]
+);
+$router->get(
+    '/api/admin/orders/{id}',
+    [$orderAdminController, 'show'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/orders/{id}/confirm',
+    [$orderAdminController, 'confirm'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/orders/{id}/complete',
+    [$orderAdminController, 'complete'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
+    '/api/admin/orders/{id}/cancel',
+    [$orderAdminController, 'cancel'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->get(
+    '/api/admin/reviews',
+    [$reviewAdminController, 'index'],
+    [$requireVerifiedAdmin]
+);
+$router->patch(
+    '/api/admin/reviews/{id}/visibility',
+    [$reviewAdminController, 'setVisibility'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->delete(
+    '/api/admin/reviews/{id}',
+    [$reviewAdminController, 'delete'],
     [$requireVerifiedAdmin, $requireAdminCsrf]
 );
 $router->get(

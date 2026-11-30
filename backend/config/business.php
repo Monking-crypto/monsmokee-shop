@@ -48,6 +48,10 @@ return [
     'max_per_window' => 5,
     'rate_window_seconds' => 600,
   ],
+  'reviews' => [
+    'max_create_per_window' => 5,
+    'rate_window_seconds' => 900,
+  ],
   'promotion' => [
     'friday_percent' => 10,
     'friday_product_count' => 10,

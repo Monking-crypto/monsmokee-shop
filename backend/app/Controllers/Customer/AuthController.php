@@ -665,7 +665,7 @@ final class AuthController
             return;
         }
         if (($outcome['type'] ?? null) === 'account_locked') {
-            Response::error('Tài khoản đã bị khóa', 403);
+            Response::error('Tài khoản đã bị khóa', 403, ['code' => 'ACCOUNT_LOCKED']);
             return;
         }
         if (($outcome['type'] ?? null) === 'invalid_credentials') {
