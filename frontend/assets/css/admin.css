@@ -125,6 +125,10 @@
 .admin-order-totals dt{color:var(--ms-muted)}
 .admin-order-totals dd{margin:0;text-align:right;font-weight:600}
 .admin-order-totals dt:last-of-type,.admin-order-totals dd:last-of-type{padding-top:8px;border-top:1px solid var(--ms-border);color:var(--ms-red);font-size:var(--fs-md);font-weight:800}
+.admin-order-batches{display:grid;gap:3px;margin:6px 0 0;padding-left:18px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.admin-order-history{display:grid;gap:12px;margin:0;padding-left:22px}
+.admin-order-history li{padding-left:4px}
+.admin-order-history li>span,.admin-order-history li>small{display:block;color:var(--ms-muted);font-size:var(--fs-xs)}
 .admin-shipping-form .admin-field{max-width:320px;margin-bottom:12px}
 .admin-promo-actions input[type=search]{min-height:40px;max-width:220px;padding:0 10px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);font:inherit;font-size:var(--fs-sm)}
 .admin-muted{margin:5px 0 0;color:var(--ms-muted);font-size:var(--fs-sm)}

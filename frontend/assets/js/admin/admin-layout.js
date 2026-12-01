@@ -50,9 +50,10 @@ if (adminUser) {
 
   async function updatePendingCount() {
     try {
-      const pending = await api.get('/admin/orders?status=cho_xu_ly&page=1&per_page=1');
-      if (Number.isFinite(Number(pending.total)) && Number(pending.total) >= 0) {
-        shell?.setPendingCount(pending.total);
+      const pending = await api.get('/admin/orders?trang_thai=CHO_XU_LY&page=1&per_page=1');
+      const total = Number(pending.pagination?.total);
+      if (Number.isFinite(total) && total >= 0) {
+        shell?.setPendingCount(total);
       }
     } catch (error) {
       if (error?.status === 0) toast('Không tải được số đơn chờ xử lý.', 'error');
