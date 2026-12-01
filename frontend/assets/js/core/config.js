@@ -19,6 +19,12 @@ export const CONFIG = {
     adminInventory: true,
     adminPromotions: true,
     adminDeliveryAreas: true,
+    adminOrders: true,
+    adminDashboard: true,
+    adminStatistics: true,
+    adminCustomers: true,
+    customerOrders: true,
+    productReviews: true,
   },
   FEATURES: {
     bestSellers: true,

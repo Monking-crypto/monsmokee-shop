@@ -63,7 +63,10 @@ function useMock(path) {
   if (route === '/cart' || route === '/cart/items' || /^\/cart\/items\/\d+$/.test(route)) {
     return !CONFIG.LIVE.cart;
   }
-  if (route === '/checkout/preview' || route === '/orders') return !CONFIG.LIVE.checkout;
+  if (route === '/checkout/preview') return !CONFIG.LIVE.checkout;
+  if (route === '/orders') return !CONFIG.LIVE.checkout || !CONFIG.LIVE.customerOrders;
+  if (/^\/orders\/\d+$/.test(route)) return !CONFIG.LIVE.customerOrders;
+  if (/^\/products\/\d+\/reviews(?:\/me)?$/.test(route)) return !CONFIG.LIVE.productReviews;
   if (route === '/admin/stock-receipts' || route.startsWith('/admin/stock-receipts/')
     || route === '/admin/batches' || route === '/admin/stock-history') {
     return !CONFIG.LIVE.adminInventory;
@@ -73,6 +76,14 @@ function useMock(path) {
   }
   if (route === '/admin/delivery-areas' || route.startsWith('/admin/delivery-areas/')) {
     return !CONFIG.LIVE.adminDeliveryAreas;
+  }
+  if (route === '/admin/orders' || route.startsWith('/admin/orders/')) {
+    return !CONFIG.LIVE.adminOrders;
+  }
+  if (route === '/admin/dashboard') return !CONFIG.LIVE.adminDashboard;
+  if (route.startsWith('/admin/statistics/')) return !CONFIG.LIVE.adminStatistics;
+  if (route === '/admin/customers' || route.startsWith('/admin/customers/')) {
+    return !CONFIG.LIVE.adminCustomers;
   }
   if (
     route === '/admin/me'
