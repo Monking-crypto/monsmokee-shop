@@ -74,7 +74,7 @@ function drawCharts(data) {
   const best = data.top_ban_chay || [];
   if (best.length) new Chart(qs('#top-products-chart'), {
     type: 'bar',
-    data: { labels: best.map((item) => item.ten_san_pham), datasets: [{ label: 'Đã bán', data: best.map((item) => item.luot_ban), backgroundColor: '#2fbf6a', borderRadius: 6 }] },
+    data: { labels: best.map((item) => item.ten_san_pham), datasets: [{ label: 'Đã bán', data: best.map((item) => item.so_luong_ban), backgroundColor: '#2fbf6a', borderRadius: 6 }] },
     options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } } },
   });
 }
