@@ -13,8 +13,8 @@ function dateString(date) {
 }
 
 function render(report, days) {
-  const revenue = report.revenue.series || [];
-  const products = report.products.products || [];
+  const revenue = Array.isArray(report.revenue?.series) ? report.revenue.series : [];
+  const products = Array.isArray(report.products?.products) ? report.products.products : [];
   const statuses = report.orders.don_theo_trang_thai || {};
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Thống kê</div>
     <div class="admin-toolbar admin-report-toolbar"><div><p>Báo cáo doanh thu và hoạt động bán hàng.</p>

@@ -20,7 +20,7 @@ function statusName(key) {
 }
 
 function render() {
-  const orders = Array.isArray(data.orders) ? data.orders : [];
+  const orders = Array.isArray(data?.orders) ? data.orders : [];
   const total = Number(data.pagination?.total) || 0;
   const totalPages = Math.max(1, Number(data.pagination?.total_pages) || 1);
   const rows = orders.map((order) => `<tr>
@@ -40,7 +40,7 @@ function render() {
     </div><button class="admin-button" type="submit">Tìm kiếm</button></form>
     <div id="order-table-wrap">${rows ? `<div class="admin-table-scroll"><table class="admin-table">
       <thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Hình thức nhận</th><th>Tổng tiền</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead><tbody>${rows}</tbody></table></div>`
-      : '<div class="ms-state"><strong>Không có đơn hàng phù hợp</strong>Thử đổi trạng thái hoặc từ khóa tìm kiếm.</div>'}</div>
+      : '<div class="ms-state"><strong>Chưa có đơn hàng</strong>Đơn hàng sẽ hiển thị tại đây khi có dữ liệu phù hợp.</div>'}</div>
     <div class="admin-pagination"><span>${total} đơn hàng · Trang ${page}/${totalPages}</span>
       <div><button class="admin-button" type="button" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>Trước</button>
       <button class="admin-button" type="button" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>Sau</button></div></div>`;
@@ -66,7 +66,16 @@ async function load() {
   if (status) params.set('trang_thai', status);
   if (query) params.set('q', query);
   if (method) params.set('hinh_thuc_nhan', method);
-  try { data = await api.get(`/admin/orders?${params}`); render(); }
+  try {
+    const response = await api.get(`/admin/orders?${params}`);
+    data = {
+      orders: Array.isArray(response?.orders) ? response.orders : [],
+      pagination: response?.pagination && typeof response.pagination === 'object'
+        ? response.pagination
+        : { total: 0, total_pages: 1 },
+    };
+    render();
+  }
   catch (error) {
     root.innerHTML = `<div class="ms-state"><strong>Không tải được đơn hàng</strong>${escapeHtml(error.message)}<div class="mt-3"><button id="order-retry" class="admin-button" type="button">Thử lại</button></div></div>`;
     qs('#order-retry').addEventListener('click', load);

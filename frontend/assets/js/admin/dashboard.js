@@ -26,9 +26,9 @@ function render(data) {
     ['Sản phẩm sắp hết', Number(kpi.san_pham_sap_het) || 0, 'bi-exclamation-triangle'],
     ['Sản phẩm cận hạn', Number(kpi.san_pham_can_han) || 0, 'bi-hourglass-split'],
   ];
-  const orders = data.don_hang_moi || [];
-  const low = data.canh_bao_kho?.sap_het || [];
-  const expiring = data.canh_bao_kho?.can_han || [];
+  const orders = Array.isArray(data.don_hang_moi) ? data.don_hang_moi : [];
+  const low = Array.isArray(data.canh_bao_kho?.sap_het) ? data.canh_bao_kho.sap_het : [];
+  const expiring = Array.isArray(data.canh_bao_kho?.can_han) ? data.canh_bao_kho.can_han : [];
   const promo = data.khuyen_mai || {};
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Tổng quan</div>
     <section class="admin-kpis">${metrics.map(([label, value, icon]) => `<article class="admin-kpi">
@@ -65,13 +65,13 @@ function drawCharts(data) {
     });
     return;
   }
-  const revenue = data.doanh_thu_7_ngay || [];
+  const revenue = Array.isArray(data.doanh_thu_7_ngay) ? data.doanh_thu_7_ngay : [];
   if (revenue.length) new Chart(qs('#revenue-chart'), {
     type: 'line',
     data: { labels: revenue.map((item) => formatDate(item.ngay)), datasets: [{ label: 'Doanh thu', data: revenue.map((item) => item.doanh_thu), borderColor: '#1e9e4a', backgroundColor: 'rgba(30,158,74,.12)', fill: true, tension: .3 }] },
     options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { callback: (value) => `${Number(value).toLocaleString('vi-VN')}đ` } } } },
   });
-  const best = data.top_ban_chay || [];
+  const best = Array.isArray(data.top_ban_chay) ? data.top_ban_chay : [];
   if (best.length) new Chart(qs('#top-products-chart'), {
     type: 'bar',
     data: { labels: best.map((item) => item.ten_san_pham), datasets: [{ label: 'Đã bán', data: best.map((item) => item.so_luong_ban), backgroundColor: '#2fbf6a', borderRadius: 6 }] },
@@ -81,7 +81,10 @@ function drawCharts(data) {
 
 async function load() {
   renderSkeleton();
-  try { render(await api.get('/admin/dashboard')); }
+  try {
+    const data = await api.get('/admin/dashboard');
+    render(data && typeof data === 'object' ? data : {});
+  }
   catch (error) {
     root.innerHTML = `<div class="ms-state"><strong>Không tải được tổng quan</strong>${escapeHtml(error.message)}<div class="mt-3"><button id="dashboard-retry" class="admin-button" type="button">Thử lại</button></div></div>`;
     qs('#dashboard-retry').addEventListener('click', load);

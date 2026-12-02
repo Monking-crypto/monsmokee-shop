@@ -16,6 +16,7 @@ function renderDetail(data) {
   const customer = data.customer;
   const statistics = data.statistics || {};
   const statuses = statistics.don_theo_trang_thai || {};
+  const recentOrders = Array.isArray(data.recent_orders) ? data.recent_orders : [];
   const active = Number(customer.trang_thai) === 1;
   return `<section class="admin-panel admin-customer-detail">
     <div class="admin-panel__head"><h2>${escapeHtml(customer.ho_ten)}</h2><button class="admin-button" id="customer-detail-close" type="button">Đóng</button></div>
@@ -32,14 +33,14 @@ function renderDetail(data) {
       <dt>Đánh giá</dt><dd>${Number(statistics.so_danh_gia) || 0}</dd>
     </dl>
     <h3>Đơn hàng gần đây</h3>
-    ${data.recent_orders?.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã đơn</th><th>Ngày tạo</th><th>Trạng thái</th><th>Tổng</th></tr></thead><tbody>
-      ${data.recent_orders.map((order) => `<tr><td>${escapeHtml(order.ma_don)}</td><td>${formatDate(order.ngay_tao, true)}</td><td>${escapeHtml(order.trang_thai)}</td><td>${formatVnd(order.tong_thanh_toan)}</td></tr>`).join('')}
+    ${recentOrders.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã đơn</th><th>Ngày tạo</th><th>Trạng thái</th><th>Tổng</th></tr></thead><tbody>
+      ${recentOrders.map((order) => `<tr><td>${escapeHtml(order.ma_don)}</td><td>${formatDate(order.ngay_tao, true)}</td><td>${escapeHtml(order.trang_thai)}</td><td>${formatVnd(order.tong_thanh_toan)}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="admin-empty">Khách hàng chưa có đơn hàng.</p>'}
   </section>`;
 }
 
 function render() {
-  const rows = customers.map((customer) => {
+  const rows = (Array.isArray(customers) ? customers : []).map((customer) => {
     const active = Number(customer.trang_thai) === 1;
     return `<tr><td><strong>${escapeHtml(customer.ho_ten)}</strong><small class="admin-table-sub">${escapeHtml(customer.ma_khach_hang)}</small></td>
       <td>${escapeHtml(customer.so_dien_thoai)}</td><td>${escapeHtml(customer.email)}</td><td>${Number(customer.so_don) || 0}</td>
@@ -137,7 +138,7 @@ async function load() {
   if (status !== '') params.set('trang_thai', status);
   try {
     const result = await api.get(`/admin/customers?${params}`);
-    customers = Array.isArray(result.customers) ? result.customers : [];
+    customers = Array.isArray(result?.customers) ? result.customers : [];
     pagination = result.pagination || pagination;
     render();
   } catch (error) {

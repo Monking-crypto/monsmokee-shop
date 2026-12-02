@@ -26,6 +26,8 @@ function renderAddress(address) {
 function render() {
   const summary = order.summary || {};
   const canCancel = order.trang_thai === 'CHO_XU_LY';
+  const items = Array.isArray(order.items) ? order.items : [];
+  const history = Array.isArray(order.lich_su) ? order.lich_su : [];
   root.setAttribute('aria-busy', 'false');
   root.innerHTML = `<div class="orders-detail-toolbar"><a href="don-hang.html"><i class="bi bi-arrow-left" aria-hidden="true"></i> Quay lại đơn hàng</a>
     <span class="customer-order-status">${escapeHtml(statusLabels[order.trang_thai] || order.trang_thai)}</span></div>
@@ -42,7 +44,7 @@ function render() {
         ${order.ghi_chu ? `<dt>Ghi chú</dt><dd>${escapeHtml(order.ghi_chu)}</dd>` : ''}
       </dl>
       <h3>Sản phẩm</h3>
-      <div class="customer-order-items">${(order.items || []).map((item) => `<div class="customer-order-item">
+      <div class="customer-order-items">${items.map((item) => `<div class="customer-order-item">
         <span>${escapeHtml(item.ten)} <small>× ${Number(item.so_luong) || 0}</small></span>
         <strong>${formatVnd(item.thanh_tien)}</strong></div>`).join('')}</div>
       <dl class="customer-order-summary">
@@ -51,7 +53,7 @@ function render() {
         <dt>Phí vận chuyển</dt><dd>${formatVnd(summary.phi_van_chuyen)}</dd>
         <dt>Tổng thanh toán</dt><dd>${formatVnd(summary.tong_thanh_toan)}</dd>
       </dl>
-      ${order.lich_su?.length ? `<h3>Lịch sử đơn hàng</h3><ol class="customer-order-history">${order.lich_su.map((entry) => `<li>
+      ${history.length ? `<h3>Lịch sử đơn hàng</h3><ol class="customer-order-history">${history.map((entry) => `<li>
         <strong>${escapeHtml(statusLabels[entry.trang_thai_moi] || entry.trang_thai_moi || 'Cập nhật')}</strong>
         <span>${formatDate(entry.ngay_tao, true)}</span></li>`).join('')}</ol>` : ''}
       ${canCancel ? '<button class="ms-btn ms-btn--ghost" id="customer-order-cancel" type="button">Hủy đơn hàng</button>' : ''}

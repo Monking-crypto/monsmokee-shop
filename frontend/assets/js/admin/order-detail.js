@@ -29,7 +29,7 @@ function addressLabel(address) {
 }
 
 function renderAllocations(line) {
-  const allocations = (order.lo_hang_da_tru || [])
+  const allocations = (Array.isArray(order.lo_hang_da_tru) ? order.lo_hang_da_tru : [])
     .filter((allocation) => Number(allocation.chi_tiet_don_hang_id) === Number(line.chi_tiet_don_hang_id));
   if (!allocations.length) return '<small class="admin-table-sub">Chưa xuất kho</small>';
   return `<ul class="admin-order-batches">${allocations.map((allocation) => `<li>

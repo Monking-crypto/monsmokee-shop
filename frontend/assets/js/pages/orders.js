@@ -81,7 +81,7 @@ async function loadOrders() {
     const params = new URLSearchParams({ page: String(page), per_page: '10' });
     if (status) params.set('trang_thai', status);
     const data = await api.get(`/orders?${params}`);
-    orders = Array.isArray(data.orders) ? data.orders : [];
+    orders = Array.isArray(data?.orders) ? data.orders : [];
     pagination = data.pagination || { total: orders.length, total_pages: 1 };
     render();
   } catch (error) {
