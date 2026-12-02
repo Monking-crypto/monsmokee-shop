@@ -5,6 +5,7 @@ namespace App\Controllers\Customer;
 
 use App\Services\PromotionService;
 use App\Services\ProductImageService;
+use App\Services\StockQuery;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -46,18 +47,23 @@ final class PromotionController
 
         foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $promotion) {
             $productsQuery = $this->pdo->prepare(
-                'SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh, s.so_luong_ton > 0 AS con_hang,
+                 'SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh,
+                        COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                         d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
                  FROM khuyen_mai_san_pham ps
                  JOIN san_pham s ON s.id = ps.san_pham_id
                  JOIN danh_muc d ON d.id = s.danh_muc_id
+                 ' . StockQuery::availableJoin('s') . '
                  WHERE ps.khuyen_mai_id = ?
                    AND s.trang_thai = 1
-                   AND s.so_luong_ton > 0
+                   AND COALESCE(available_stock.so_luong_ton, 0) > 0
                    AND d.trang_thai = 1
                  ORDER BY s.ten_san_pham, s.id'
             );
-            $productsQuery->execute([(int) $promotion['id']]);
+            $productsQuery->execute([
+                 StockQuery::today($now),
+                 (int) $promotion['id'],
+            ]);
             $products = [];
             foreach ($productsQuery->fetchAll(PDO::FETCH_ASSOC) as $product) {
                 $price = $this->promotionService->getEffectivePrice($product, $now);

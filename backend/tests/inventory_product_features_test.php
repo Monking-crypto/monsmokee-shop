@@ -4,6 +4,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/core/Request.php';
 require dirname(__DIR__) . '/core/Response.php';
 require dirname(__DIR__) . '/core/Session.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 require dirname(__DIR__) . '/app/Services/ProductImageService.php';
 require dirname(__DIR__) . '/app/Controllers/Customer/ProductController.php';
@@ -211,8 +212,23 @@ $insertProduct->execute([20, 2, 'Sản phẩm tồn kho', 'san pham ton kho', 'M
 $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Ho_Chi_Minh'));
 $todayValue = $today->format('Y-m-d');
 $pastDate = $today->modify('-2 days')->format('Y-m-d');
-$soonDate = $today->modify('+5 days')->format('Y-m-d');
+$friday = $today->modify('next friday');
+$soonDate = $friday->modify('+1 day')->format('Y-m-d');
 $laterDate = $today->modify('+200 days')->format('Y-m-d');
+for ($id = 2; $id <= 12; $id++) {
+    $pdo->prepare(
+        'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
+         VALUES (?, ?, ?, ?, ?)'
+    )->execute([$id, $pastDate, $laterDate, 5, 5]);
+}
+$pdo->prepare(
+    'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
+     VALUES (1, ?, ?, 4, 4), (1, ?, ?, 1, 1)'
+)->execute([$pastDate, $laterDate, $pastDate, $soonDate]);
+$pdo->prepare(
+    'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
+     VALUES (13, ?, ?, 5, 5)'
+)->execute([$pastDate, $laterDate]);
 $pdo->exec(
     "INSERT INTO khuyen_mai VALUES
         (1, 'THU_SAU', 10, 10, 1, '2026-01-01 00:00:00', '2026-12-31 23:59:59')"
@@ -222,10 +238,6 @@ for ($id = 1; $id <= 10; $id++) {
         'INSERT INTO khuyen_mai_san_pham (khuyen_mai_id, san_pham_id) VALUES (1, ?)'
     )->execute([$id]);
 }
-$pdo->prepare(
-    'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
-     VALUES (?, ?, ?, ?, ?)'
-)->execute([1, $pastDate, '2026-03-10', 1, 1]);
 $pdo->prepare(
     'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
      VALUES (?, ?, ?, ?, ?)'
@@ -293,7 +305,7 @@ $result = $invoke(
     'GET',
     '/api/products',
     [],
-    ['category_id' => '1', 'min_price' => '850', 'max_price' => '950', 'now' => '2026-03-06']
+    ['category_id' => '1', 'min_price' => '850', 'max_price' => '950', 'now' => $friday->format('Y-m-d')]
 );
 $filteredIds = array_column($result['body']['data']['products'] ?? [], 'id');
 $assert(
@@ -710,10 +722,14 @@ $result = $invoke(
     '/api/admin/inventory/adjust',
     ['san_pham_id' => 20, 'so_luong_moi' => 1, 'ly_do' => 'Kiểm tra lệch lô']
 );
+$adjustedBatchTotal = (int) $pdo->query(
+    'SELECT SUM(so_luong_con) FROM lo_hang WHERE san_pham_id = 20'
+)->fetchColumn();
 $assert(
-    $result['status'] === 409
-        && (int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 20')->fetchColumn() === 5,
-    'A product/batch mismatch must reject adjustment without changing inventory'
+    $result['status'] === 200
+        && (int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 20')->fetchColumn() === 1
+        && $adjustedBatchTotal === 1,
+    'Adjustments must use batch quantities as the source even when the legacy shadow column is stale'
 );
 $batchMismatchStatus = $result['status'];
 
@@ -752,7 +768,7 @@ echo 'Inventory/product feature tests passed: '
     . $futureManufactureStatus . '/' . $invalidExpiryStatus
     . ', receipt-valid=' . $validReceiptStatus
     . ', adjust-fefo/zero/increase=' . $fefoReductionStatus . '/' . $reduceToZeroStatus . '/' . $increaseStatus
-    . ', adjust-no-dates/date-order/negative/missing-reason/mismatch='
+    . ', adjust-no-dates/date-order/negative/missing-reason/stale-shadow='
     . $missingAdjustmentDatesStatus . '/' . $invalidAdjustmentDatesStatus . '/'
     . $negativeStockStatus . '/' . $missingReasonStatus . '/' . $batchMismatchStatus
     . PHP_EOL;

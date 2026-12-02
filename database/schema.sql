@@ -256,7 +256,7 @@ CREATE TABLE danh_gia (
 CREATE TABLE phieu_nhap_kho (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   ma_phieu VARCHAR(20) NOT NULL UNIQUE,
-  admin_id INT UNSIGNED NOT NULL,
+  admin_id INT UNSIGNED NULL,
   ngay_nhap DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   nha_cung_cap VARCHAR(150) NULL,
   trang_thai ENUM('HOAN_THANH','DA_HUY') NOT NULL DEFAULT 'HOAN_THANH',
@@ -289,7 +289,8 @@ CREATE TABLE lo_hang (
   so_luong_con INT NOT NULL CHECK (so_luong_con >= 0),
   FOREIGN KEY (san_pham_id) REFERENCES san_pham(id),
   FOREIGN KEY (chi_tiet_phieu_nhap_id) REFERENCES chi_tiet_phieu_nhap(id),
-  INDEX idx_lo_hsd (han_su_dung, so_luong_con)
+  INDEX idx_lo_hsd (han_su_dung, so_luong_con),
+  INDEX idx_lo_product_expiry (san_pham_id, han_su_dung, id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE don_hang_lo_hang (

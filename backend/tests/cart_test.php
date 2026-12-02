@@ -8,6 +8,7 @@ require dirname(__DIR__) . '/core/Validator.php';
 require dirname(__DIR__) . '/app/Middleware/AuthMiddleware.php';
 require dirname(__DIR__) . '/app/Services/OtpService.php';
 require dirname(__DIR__) . '/app/Services/Mail/OtpSenderInterface.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/CartService.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 require dirname(__DIR__) . '/app/Services/ProductImageService.php';
@@ -147,9 +148,12 @@ $pdo->exec(
     CREATE TABLE lo_hang (
         id INTEGER PRIMARY KEY,
         san_pham_id INTEGER NOT NULL,
+        chi_tiet_phieu_nhap_id INTEGER NULL,
         han_su_dung TEXT NOT NULL,
         so_luong_con INTEGER NOT NULL
     );
+    CREATE TABLE chi_tiet_phieu_nhap (id INTEGER PRIMARY KEY, phieu_nhap_id INTEGER NOT NULL);
+    CREATE TABLE phieu_nhap_kho (id INTEGER PRIMARY KEY, trang_thai TEXT NOT NULL);
     CREATE TABLE vai_tro (
         id INTEGER PRIMARY KEY,
         ten_vai_tro TEXT NOT NULL
@@ -195,6 +199,20 @@ for ($id = 1; $id <= 11; $id++) {
 $insertProduct->execute([12, 'Sản phẩm ẩn', 'cái', 10, 0]);
 $insertProduct->execute([13, 'Sản phẩm hết hàng', 'cái', 0, 1]);
 $insertProduct->execute([14, 'Sản phẩm tồn thấp', 'cái', 2, 1]);
+$stockLots = $pdo->prepare(
+    'INSERT INTO lo_hang (id, san_pham_id, han_su_dung, so_luong_con) VALUES (?, ?, ?, ?)'
+);
+$futureExpiry = (new DateTimeImmutable('+30 days'))->format('Y-m-d');
+$nearExpiryExpiry = '2026-03-10';
+$lotId = 10;
+for ($id = 2; $id <= 10; $id++) {
+    $stockLots->execute([$lotId++, $id, $futureExpiry, 10]);
+}
+$stockLots->execute([$lotId++, 1, $nearExpiryExpiry, 5]);
+$stockLots->execute([$lotId++, 1, $futureExpiry, 5]);
+$stockLots->execute([$lotId++, 11, $nearExpiryExpiry, 5]);
+$stockLots->execute([$lotId++, 11, $futureExpiry, 5]);
+$stockLots->execute([$lotId, 14, $futureExpiry, 2]);
 $pdo->exec(
     "INSERT INTO khuyen_mai
      (id, loai, phan_tram_giam, trang_thai, so_san_pham, ngay_bat_dau, ngay_ket_thuc)
@@ -205,7 +223,6 @@ for ($id = 1; $id <= 10; $id++) {
         'INSERT INTO khuyen_mai_san_pham (khuyen_mai_id, san_pham_id) VALUES (1, ?)'
     )->execute([$id]);
 }
-$pdo->exec("INSERT INTO lo_hang (id, san_pham_id, han_su_dung, so_luong_con) VALUES (1, 1, '2026-03-10', 5), (2, 11, '2026-03-10', 5)");
 $pdo->exec("INSERT INTO vai_tro (id, ten_vai_tro) VALUES (1, 'Customer')");
 $pdo->exec("INSERT INTO vai_tro (id, ten_vai_tro) VALUES (2, 'Admin')");
 $userInsert = $pdo->prepare(

@@ -11,6 +11,7 @@ require dirname(__DIR__) . '/core/Router.php';
 require dirname(__DIR__) . '/app/Middleware/AuthMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/AdminMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/CsrfMiddleware.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/OrderAdminService.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/OrderAdminController.php';
 
@@ -143,7 +144,7 @@ $pdo->exec(
     "INSERT INTO nguoi_dung VALUES
         (1, 'Khách kiểm thử', '0900000001', 'customer@example.invalid'),
         (2, 'Admin kiểm thử', '0900000002', 'admin@example.invalid');
-     INSERT INTO san_pham VALUES (1, 'Sản phẩm FEFO', 16), (2, 'Sản phẩm thiếu', 1);
+     INSERT INTO san_pham VALUES (1, 'Sản phẩm FEFO', 14), (2, 'Sản phẩm thiếu', 1);
      INSERT INTO lo_hang (san_pham_id, han_su_dung, so_luong_nhap, so_luong_con) VALUES
         (1, date('now', '+5 days'), 4, 4),
         (1, date('now', '+10 days'), 10, 10),
@@ -224,7 +225,7 @@ $shortage = $assertThrows(
 $assert(($shortage->errors['san_pham_thieu'][0]['can'] ?? null) === 2, 'Shortage required quantity missing');
 $assert(($shortage->errors['san_pham_thieu'][0]['con'] ?? null) === 1, 'Shortage available quantity missing');
 $assert((int) $pdo->query('SELECT so_luong_con FROM lo_hang WHERE id = 1')->fetchColumn() === 4, 'Shortage must not change any lot');
-$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 16, 'Shortage must not change product stock');
+$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 14, 'Shortage must not change product stock');
 $assert((int) $pdo->query('SELECT COUNT(*) FROM don_hang_lo_hang')->fetchColumn() === 0, 'Shortage must not persist allocations');
 
 [$fefoOrderId, $fefoLines] = $insertOrder('TEST-ORDER-FEFO', 'CHO_XU_LY', [
@@ -235,7 +236,7 @@ $assert($confirmed['trang_thai'] === 'DANG_GIAO', 'Delivery confirmation status 
 $lotQuantities = $pdo->query('SELECT id, so_luong_con FROM lo_hang WHERE san_pham_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
 $assert((int) $lotQuantities[1] === 0 && (int) $lotQuantities[2] === 7, 'FEFO must consume earliest unexpired lot first and split across lots');
 $assert((int) $lotQuantities[3] === 2, 'Expired stock must not be used by FEFO');
-$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 9, 'Product stock must decrease by the order quantity');
+$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 7, 'Product stock must decrease by the order quantity');
 $allocations = $pdo->prepare(
     'SELECT lo_hang_id, so_luong_tru FROM don_hang_lo_hang WHERE chi_tiet_don_hang_id = ? ORDER BY lo_hang_id'
 );
@@ -248,7 +249,7 @@ $assertThrows(
     'ORDER_INVALID_TRANSITION',
     'Double confirmation'
 );
-$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 9, 'Double confirmation must not deduct stock again');
+$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 7, 'Double confirmation must not deduct stock again');
 $service->complete($fefoOrderId, 2);
 $assertThrows(
     static fn() => $service->cancel($fefoOrderId, 'late cancel', 2),
@@ -265,7 +266,7 @@ $service->confirm($restoreOrderId, 2);
 $service->cancel($restoreOrderId, 'Khách yêu cầu hủy', 2);
 $afterLots = $pdo->query('SELECT id, so_luong_con FROM lo_hang WHERE san_pham_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
 $assert($beforeLots === $afterLots, 'Cancel after confirmation must restore exact lots');
-$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 9, 'Cancel must restore total product stock');
+$assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 7, 'Cancel must restore sellable product stock');
 $assert((int) $pdo->query("SELECT COUNT(*) FROM lich_su_kho WHERE tham_chieu_id = $restoreOrderId AND loai_giao_dich = 'HUY_DON'")->fetchColumn() === 1, 'Cancel must record stock restoration history');
 
 [$unconfirmedOrderId] = $insertOrder('TEST-ORDER-CANCEL', 'CHO_XU_LY', [

@@ -842,6 +842,9 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 ### Admin Dashboard — tổng quan (cần session Admin đã xác thực OTP; GET không cần CSRF)
 GET http://localhost/monsmokee/backend/public/api/admin/dashboard
 
+### Tồn khả dụng được tính từ các lô còn hạn; đối chiếu với giỏ, preview và xác nhận đơn
+GET http://localhost/monsmokee/backend/public/api/products/{{stockProductId}}
+
 ### Admin thống kê doanh thu — điền ngày YYYY-MM-DD hoặc bỏ from/to để dùng mặc định 30 ngày
 GET http://localhost/monsmokee/backend/public/api/admin/statistics/revenue?from={{statisticsFrom}}&to={{statisticsTo}}&group={{statisticsGroup}}
 

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 
 use App\Services\PromotionService;
@@ -22,8 +23,11 @@ $pdo->exec('CREATE TABLE khuyen_mai_san_pham (
 $pdo->exec('CREATE TABLE lo_hang (
     san_pham_id INTEGER NOT NULL,
     so_luong_con INTEGER NOT NULL,
-    han_su_dung TEXT NOT NULL
+    han_su_dung TEXT NOT NULL,
+    chi_tiet_phieu_nhap_id INTEGER NULL
 )');
+$pdo->exec('CREATE TABLE chi_tiet_phieu_nhap (id INTEGER PRIMARY KEY, phieu_nhap_id INTEGER NOT NULL)');
+$pdo->exec('CREATE TABLE phieu_nhap_kho (id INTEGER PRIMARY KEY, trang_thai TEXT NOT NULL)');
 $pdo->exec(
     "INSERT INTO khuyen_mai VALUES
         (1, 'THU_SAU', 10, 10, 1, '2026-01-01 00:00:00', '2026-12-31 23:59:59'),
@@ -47,7 +51,7 @@ for ($promotionId = 1; $promotionId <= 4; $promotionId++) {
     }
 }
 $pdo->exec(
-    "INSERT INTO lo_hang VALUES
+    "INSERT INTO lo_hang (san_pham_id, so_luong_con, han_su_dung) VALUES
         (2, 4, '2026-03-10'),
         (3, 3, '2026-03-10'),
         (1, 0, '2026-03-10')"

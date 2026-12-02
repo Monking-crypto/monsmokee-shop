@@ -192,17 +192,18 @@ final class AdminStatisticsService
         $threshold = $this->lowStockDefault();
         $levels = $this->pdo->prepare(
             'SELECT COUNT(*) AS tong_san_pham,
-                    COALESCE(SUM(CASE WHEN so_luong_ton <= 0 THEN 1 ELSE 0 END), 0) AS het_hang,
+                    COALESCE(SUM(CASE WHEN COALESCE(available_stock.so_luong_ton, 0) <= 0 THEN 1 ELSE 0 END), 0) AS het_hang,
                     COALESCE(SUM(CASE
-                        WHEN so_luong_ton > 0
-                         AND so_luong_ton <= COALESCE(muc_ton_toi_thieu, ?)
+                        WHEN COALESCE(available_stock.so_luong_ton, 0) > 0
+                         AND COALESCE(available_stock.so_luong_ton, 0) <= COALESCE(s.muc_ton_toi_thieu, ?)
                         THEN 1 ELSE 0 END), 0) AS sap_het,
                     COALESCE(SUM(CASE
-                        WHEN so_luong_ton > COALESCE(muc_ton_toi_thieu, ?)
+                        WHEN COALESCE(available_stock.so_luong_ton, 0) > COALESCE(s.muc_ton_toi_thieu, ?)
                         THEN 1 ELSE 0 END), 0) AS du_hang
-             FROM san_pham'
+             FROM san_pham s
+             ' . StockQuery::availableJoin('s')
         );
-        $levels->execute([$threshold, $threshold]);
+        $levels->execute([$threshold, $threshold, StockQuery::today($this->timezone)]);
         $levelCounts = $levels->fetch(PDO::FETCH_ASSOC) ?: [];
 
         $valuation = $this->pdo->prepare(
@@ -474,15 +475,21 @@ final class AdminStatisticsService
     private function lowStockProducts(): array
     {
         $statement = $this->pdo->prepare(
-            'SELECT id AS san_pham_id, ten_san_pham, so_luong_ton,
-                    COALESCE(muc_ton_toi_thieu, ?) AS muc_ton_toi_thieu
-             FROM san_pham
-             WHERE so_luong_ton <= COALESCE(muc_ton_toi_thieu, ?)
-             ORDER BY so_luong_ton ASC, id ASC
+            'SELECT s.id AS san_pham_id, s.ten_san_pham,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                    COALESCE(s.muc_ton_toi_thieu, ?) AS muc_ton_toi_thieu
+             FROM san_pham s
+             ' . StockQuery::availableJoin('s') . '
+             WHERE COALESCE(available_stock.so_luong_ton, 0) <= COALESCE(s.muc_ton_toi_thieu, ?)
+             ORDER BY so_luong_ton ASC, s.id ASC
              LIMIT 50'
         );
         $threshold = $this->lowStockDefault();
-        $statement->execute([$threshold, $threshold]);
+        $statement->execute([
+            $threshold,
+            StockQuery::today($this->timezone),
+            $threshold,
+        ]);
         return array_map(
             static fn(array $row): array => [
                 'san_pham_id' => (int) $row['san_pham_id'],
@@ -498,10 +505,14 @@ final class AdminStatisticsService
     {
         $statement = $this->pdo->prepare(
             'SELECT COUNT(*)
-             FROM san_pham
-             WHERE so_luong_ton <= COALESCE(muc_ton_toi_thieu, ?)'
+             FROM san_pham s
+             ' . StockQuery::availableJoin('s') . '
+             WHERE COALESCE(available_stock.so_luong_ton, 0) <= COALESCE(s.muc_ton_toi_thieu, ?)'
         );
-        $statement->execute([$this->lowStockDefault()]);
+        $statement->execute([
+            StockQuery::today($this->timezone),
+            $this->lowStockDefault(),
+        ]);
         return (int) $statement->fetchColumn();
     }
 

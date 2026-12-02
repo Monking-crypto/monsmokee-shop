@@ -5,6 +5,7 @@ namespace App\Controllers\Customer;
 
 use App\Services\PromotionService;
 use App\Services\ProductImageService;
+use App\Services\StockQuery;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -114,9 +115,10 @@ final class ProductController
             $conditions[] = 'EXISTS (
                 SELECT 1 FROM lo_hang b
                 WHERE b.san_pham_id = s.id
-                  AND b.so_luong_con > 0
+                  AND ' . StockQuery::availableLotConditions('b') . '
                   AND b.han_su_dung <= ?
             )';
+            $values[] = StockQuery::today($now);
             $values[] = $cutoff;
         }
         $where = implode(' AND ', $conditions);
@@ -167,11 +169,12 @@ final class ProductController
                      FROM (
                         SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh,
                                s.ngay_tao,
-                               s.so_luong_ton > 0 AS con_hang,
+                               COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                                d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug,
                                ' . $priceExpression . ' AS gia_ban_hieu_luc
                         FROM san_pham s
                         JOIN danh_muc d ON d.id = s.danh_muc_id
+                        ' . StockQuery::availableJoin('s') . '
                         WHERE ' . $where . '
                      ) filtered
                      WHERE ' . implode(' AND ', $rangeConditions) . '
@@ -180,6 +183,7 @@ final class ProductController
                 );
                 $queryValues = array_merge(
                     $priceExpressionValues,
+                    [StockQuery::today($now)],
                     $values,
                     $rangeValues,
                     [$perPage, $offset]
@@ -187,15 +191,20 @@ final class ProductController
             } else {
                 $productsQuery = $this->pdo->prepare(
                     'SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh,
-                            s.so_luong_ton > 0 AS con_hang,
+                            COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                             d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
                      FROM san_pham s
                      JOIN danh_muc d ON d.id = s.danh_muc_id
+                     ' . StockQuery::availableJoin('s') . '
                      WHERE ' . $where . '
                      ORDER BY ' . $sortOrders[$sort] . '
                      LIMIT ? OFFSET ?'
                 );
-                $queryValues = array_merge($values, [$perPage, $offset]);
+                $queryValues = array_merge(
+                    [StockQuery::today($now)],
+                    $values,
+                    [$perPage, $offset]
+                );
             }
             foreach ($queryValues as $index => $value) {
                 $productsQuery->bindValue(
@@ -240,14 +249,15 @@ final class ProductController
 
         $query = $this->pdo->prepare(
             'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
-                    s.gia_ban, s.so_luong_ton > 0 AS con_hang,
+                    s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                     d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE s.id = ? AND s.trang_thai = 1 AND d.trang_thai = 1
              LIMIT 1'
         );
-        $query->execute([$id]);
+        $query->execute([StockQuery::today($now), $id]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             Response::error('Không tìm thấy sản phẩm', 404);
@@ -282,25 +292,32 @@ final class ProductController
         }
 
         $select = 'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
-                          s.gia_ban, s.so_luong_ton > 0 AS con_hang,
+                          s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                           d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
                    FROM san_pham s
                    JOIN danh_muc d ON d.id = s.danh_muc_id
+                   ' . StockQuery::availableJoin('s') . '
                    WHERE s.id <> ? AND s.trang_thai = 1 AND d.trang_thai = 1
-                     AND s.so_luong_ton > 0';
+                     AND COALESCE(available_stock.so_luong_ton, 0) > 0';
         $curated = $this->pdo->prepare(
             'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
-                    s.gia_ban, s.so_luong_ton > 0 AS con_hang,
+                    s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
                     d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
              FROM san_pham_mua_kem x
              JOIN san_pham s ON s.id = x.san_pham_goi_y_id
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE x.san_pham_id = ? AND s.id <> ?
-               AND s.trang_thai = 1 AND d.trang_thai = 1 AND s.so_luong_ton > 0
+               AND s.trang_thai = 1 AND d.trang_thai = 1
+               AND COALESCE(available_stock.so_luong_ton, 0) > 0
              ORDER BY s.id ASC
              LIMIT 8'
         );
-        $curated->execute([$id, $id]);
+        $curated->execute([
+            StockQuery::today($now),
+            $id,
+            $id,
+        ]);
         $rows = $curated->fetchAll(PDO::FETCH_ASSOC);
         $seen = [$id => true];
         foreach ($rows as $row) {
@@ -313,7 +330,11 @@ final class ProductController
                  ORDER BY s.luot_ban DESC, s.id ASC
                  LIMIT 8'
             );
-            $fallback->execute([$id, (int) $currentProduct['danh_muc_id']]);
+            $fallback->execute([
+                StockQuery::today($now),
+                $id,
+                (int) $currentProduct['danh_muc_id'],
+            ]);
             foreach ($fallback->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $candidateId = (int) $row['id'];
                 if (!isset($seen[$candidateId])) {
@@ -373,7 +394,7 @@ final class ProductController
         $nearExpirySql = 'EXISTS (
             SELECT 1 FROM lo_hang b
             WHERE b.san_pham_id = s.id
-              AND b.so_luong_con > 0
+              AND ' . StockQuery::availableLotConditions('b') . '
               AND b.han_su_dung <= ?
         )';
         $expression = 'CASE
@@ -383,7 +404,10 @@ final class ProductController
         END';
         return [
             $expression,
-            array_merge([$cutoff], $fridayValues, $fridayValues),
+            array_merge([
+                StockQuery::today($now),
+                $cutoff,
+            ], $fridayValues, $fridayValues),
         ];
     }
 
@@ -438,6 +462,7 @@ final class ProductController
                  FROM lo_hang b
                  WHERE b.san_pham_id = ?
                    AND b.so_luong_con > 0
+                   AND b.han_su_dung >= ?
                    AND b.han_su_dung <= ?
                    AND (
                        b.chi_tiet_phieu_nhap_id IS NULL
@@ -452,7 +477,11 @@ final class ProductController
                  ORDER BY b.han_su_dung ASC, b.id ASC
                  LIMIT 1'
             );
-            $expiry->execute([(int) $row['id'], $cutoff]);
+            $expiry->execute([
+                (int) $row['id'],
+                StockQuery::today($now),
+                $cutoff,
+            ]);
             $product['han_su_dung'] = $expiry->fetchColumn() ?: null;
         }
         if ($includeDescription) {

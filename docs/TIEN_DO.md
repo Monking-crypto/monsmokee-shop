@@ -1,6 +1,6 @@
 # Tiến độ dự án MON SMOKEE
 
-Cập nhật: 30/11/2026
+Cập nhật: 03/12/2026
 
 ## Đã hoàn thành
 
@@ -28,6 +28,7 @@ Cập nhật: 30/11/2026
 - Bước 16C / UC05: Customer xem danh sách/chi tiết đơn chỉ của mình và hủy khi còn `CHO_XU_LY`, chưa trừ kho; khóa đơn trong transaction, ghi lịch sử để tránh race với Admin xác nhận. Đánh giá chỉ cho sản phẩm trong đơn `THANH_CONG`, giới hạn một đánh giá/khách/sản phẩm và rate limit theo khách; public có thống kê sao, che tên, chỉ hiện đánh giá được bật. Admin lọc, ẩn/hiện hoặc xóa đánh giá; migration 010 cập nhật bảng `danh_gia`.
 - Bước 19 / UC11: Dashboard và 5 API thống kê Admin chỉ đọc, yêu cầu Admin hoàn tất OTP. Doanh thu chỉ tính `THANH_CONG` theo `ngay_hoan_thanh` giờ Việt Nam, tách tiền hàng/tổng thanh toán; chuỗi ngày/tháng điền 0, lọc ngày tối đa 366 ngày. Dashboard gồm KPI, 5 đơn mới nhất, top sản phẩm, cảnh báo tồn và hạn; migration 011 bổ sung index tra cứu thống kê và chạy lặp an toàn.
 - Bước 20 / UC10: Admin tìm/lọc/phân trang khách hàng và xem thống kê đơn/đánh giá; chi tiêu chỉ tính `THANH_CONG`. Khóa/mở khóa yêu cầu CSRF, lưu lý do và actor/thời điểm; login đúng mật khẩu cho khách bị khóa trả `403 ACCOUNT_LOCKED`, phiên đang hoạt động bị từ chối request Customer kế tiếp. Migration 012 bổ sung metadata khóa/mở khóa, chạy lại an toàn.
+- Bước 22: thống nhất tồn khả dụng theo lô còn hạn, phiếu nhập hợp lệ và ngày Việt Nam qua `StockQuery`; danh sách/chi tiết sản phẩm, giỏ hàng, checkout, FEFO, nhập/điều chỉnh/hủy kho, cảnh báo và thống kê dùng cùng nguồn. Cột tồn sản phẩm chỉ được đồng bộ sau ghi. Migration 013 chuyển tồn cũ chưa có lô, không bù lô cho sản phẩm đã có lô và xuất báo cáo mismatch; seed tạo lô cùng tồn. Test riêng xác nhận bộ lọc tồn/FEFO; suite còn một test thống kê Admin lỗi độc lập về đơn hoàn tất ngày tương lai (mã thoát 255), các test còn lại đã chạy đạt. Migration 013 và seed demo đã được chạy hai lần trên MariaDB tạm, không chạy migration trên DB đang hoạt động.
 
 ## Còn lại
 

@@ -74,14 +74,19 @@ final class PromotionService
             $nearExpiry = $this->pdo->prepare(
                 'SELECT EXISTS (
                     SELECT 1
-                    FROM lo_hang
-                    WHERE san_pham_id = ?
-                      AND so_luong_con > 0
-                      AND han_su_dung <= ?
+                    FROM lo_hang b
+                    WHERE b.san_pham_id = ?
+                      AND ' . StockQuery::availableLotConditions('b') . '
+                      AND b.han_su_dung <= ?
                 )'
             );
-            $nearExpiry->execute([$productId, $cutoff]);
-            if ((int) $nearExpiry->fetchColumn() === 1) {
+            $nearExpiry->execute([
+                $productId,
+                StockQuery::today($now),
+                $cutoff,
+            ]);
+            $hasAvailableNearExpiry = (int) $nearExpiry->fetchColumn();
+            if ($hasAvailableNearExpiry === 1) {
                 $nearExpiryPercent = max(
                     0,
                     min(100, (int) ($this->business['promotion']['near_expiry_percent'] ?? 50))

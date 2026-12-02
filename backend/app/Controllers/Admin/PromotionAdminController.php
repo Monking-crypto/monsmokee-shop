@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers\Admin;
 
+use App\Services\StockQuery;
 use PDO;
 use PDOException;
 use Logger;
@@ -130,16 +131,18 @@ final class PromotionAdminController
             return;
         }
         $productsQuery = $this->pdo->prepare(
-            'SELECT s.id, s.ten_san_pham, s.trang_thai, s.so_luong_ton,
+            'SELECT s.id, s.ten_san_pham, s.trang_thai,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
                     d.trang_thai AS danh_muc_trang_thai,
                     ps.la_chon_thu_cong
              FROM khuyen_mai_san_pham ps
              JOIN san_pham s ON s.id = ps.san_pham_id
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE ps.khuyen_mai_id = ?
              ORDER BY ps.la_chon_thu_cong DESC, s.ten_san_pham, s.id'
         );
-        $productsQuery->execute([$id]);
+        $productsQuery->execute([StockQuery::today(), $id]);
         $products = [];
         $eligibleCount = 0;
         $needsReplacement = [];
@@ -465,14 +468,15 @@ final class PromotionAdminController
                     'SELECT s.id
                      FROM san_pham s
                      JOIN danh_muc d ON d.id = s.danh_muc_id
+                     ' . StockQuery::availableJoin('s') . '
                      WHERE s.trang_thai = 1
-                       AND s.so_luong_ton > 0
+                       AND COALESCE(available_stock.so_luong_ton, 0) > 0
                        AND d.trang_thai = 1'
                         . $placeholders . '
                      ORDER BY RAND()
                      LIMIT ' . $slots
                 );
-                $random->execute($manualIds);
+                $random->execute(array_merge([StockQuery::today()], $manualIds));
                 foreach ($random->fetchAll(PDO::FETCH_COLUMN) as $productId) {
                     $productId = (int) $productId;
                     $selected[$productId] = false;
@@ -514,14 +518,15 @@ final class PromotionAdminController
              FROM khuyen_mai_san_pham ps
              JOIN san_pham s ON s.id = ps.san_pham_id
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE ps.khuyen_mai_id = ?
                AND ps.la_chon_thu_cong = 0
                AND s.trang_thai = 1
-               AND s.so_luong_ton > 0
+               AND COALESCE(available_stock.so_luong_ton, 0) > 0
                AND d.trang_thai = 1
              ORDER BY ps.san_pham_id'
         );
-        $randomQuery->execute([$promotionId]);
+        $randomQuery->execute([StockQuery::today(), $promotionId]);
         $randomIds = array_map('intval', $randomQuery->fetchAll(PDO::FETCH_COLUMN));
         $slots = max(0, $target - count($manualIds));
         $randomIds = array_slice($randomIds, 0, $slots);
@@ -536,14 +541,15 @@ final class PromotionAdminController
                 'SELECT s.id
                  FROM san_pham s
                  JOIN danh_muc d ON d.id = s.danh_muc_id
+                 ' . StockQuery::availableJoin('s') . '
                  WHERE s.trang_thai = 1
-                   AND s.so_luong_ton > 0
+                   AND COALESCE(available_stock.so_luong_ton, 0) > 0
                    AND d.trang_thai = 1'
                     . $placeholders . '
                  ORDER BY RAND()
                  LIMIT ' . $slotsToFill
             );
-            $candidateQuery->execute($excludedIds);
+            $candidateQuery->execute(array_merge([StockQuery::today()], $excludedIds));
             $randomIds = array_merge(
                 $randomIds,
                 array_map('intval', $candidateQuery->fetchAll(PDO::FETCH_COLUMN))
@@ -591,23 +597,29 @@ final class PromotionAdminController
             'SELECT COUNT(*)
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE s.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')
                AND s.trang_thai = 1
-               AND s.so_luong_ton > 0
+               AND COALESCE(available_stock.so_luong_ton, 0) > 0
                AND d.trang_thai = 1'
         );
-        $query->execute($ids);
+        $query->execute(array_merge([StockQuery::today()], $ids));
         return (int) $query->fetchColumn();
     }
 
     private function availableProductCount(): int
     {
-        return (int) $this->pdo->query(
+        $query = $this->pdo->prepare(
             'SELECT COUNT(*)
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
-             WHERE s.trang_thai = 1 AND s.so_luong_ton > 0 AND d.trang_thai = 1'
-        )->fetchColumn();
+             ' . StockQuery::availableJoin('s') . '
+             WHERE s.trang_thai = 1
+               AND COALESCE(available_stock.so_luong_ton, 0) > 0
+               AND d.trang_thai = 1'
+        );
+        $query->execute([StockQuery::today()]);
+        return (int) $query->fetchColumn();
     }
 
     private function selectedProductSummary(int $id): array

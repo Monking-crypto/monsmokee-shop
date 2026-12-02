@@ -1114,9 +1114,13 @@ Mọi thao tác ghi thành công được ghi vào `backend/storage/logs/admin_a
 
 Tất cả API dưới đây yêu cầu Admin đã đăng nhập và xác thực OTP. Mọi `POST` cần cookie session, `Content-Type: application/json` và `X-CSRF-Token` lấy từ `GET /api/csrf`.
 
+Nguồn sự thật của tồn khả dụng là tổng `so_luong_con` từ các lô có số lượng dương, hạn sử dụng chưa qua theo ngày Việt Nam và phiếu nhập hợp lệ (`HOAN_THANH`); lô cũ không có hạn vẫn được tính theo cùng điều kiện FEFO. Danh sách/chi tiết công khai, tìm kiếm, gợi ý, giỏ hàng, checkout, thao tác Admin và thống kê đều dùng công thức chung trong `StockQuery`. `san_pham.so_luong_ton` chỉ là bản sao đồng bộ sau thao tác ghi, không phải nguồn đọc. Lô hết hạn không bán được nhưng vẫn hiện trong thống kê Admin và danh sách lô hết hạn. Lịch sử kho là biến động đã ghi trong `lich_su_kho`, không phải phép tính lại tồn khả dụng; tồn khả dụng hiện tại có thể thấp hơn tổng lịch sử do lô hết hạn hoặc phiếu nhập không còn hợp lệ.
+
+Migration `013_batch_stock_source.sql` tạo lô/phiếu/lịch sử tồn đầu kỳ cho sản phẩm chưa có lô nhưng còn tồn ở cột cũ. Sản phẩm đã có lô không được tự bù lô; migration chỉ đồng bộ cột bản sao theo tồn khả dụng và trả danh sách các trường hợp cột cũ lệch tổng lô trước khi đồng bộ. Có thể chạy lại migration an toàn; xem hướng dẫn triển khai ở README.
+
 ### `POST /api/admin/stock-receipts`
 
-Tạo phiếu nhập, chi tiết, lô, cập nhật tồn kho và ghi lịch sử trong một transaction. Ngày nhập dùng `YYYY-MM-DD` và không được ở tương lai. Mỗi dòng bắt buộc có `ngay_san_xuat` theo `YYYY-MM-DD`; ngày sản xuất không được ở tương lai hoặc sau ngày nhập. `han_su_dung` bắt buộc, phải sau cả ngày sản xuất và ngày nhập, và chưa hết hạn. Hai ngày được lưu ở chi tiết phiếu và lô; dữ liệu ngày của lô cũ có thể là `NULL`.
+Tạo phiếu nhập, chi tiết, lô, đồng bộ bản sao tồn và ghi lịch sử trong một transaction. Ngày nhập dùng `YYYY-MM-DD` và không được ở tương lai. Mỗi dòng bắt buộc có `ngay_san_xuat` theo `YYYY-MM-DD`; ngày sản xuất không được ở tương lai hoặc sau ngày nhập. `han_su_dung` bắt buộc, phải sau cả ngày sản xuất và ngày nhập, và chưa hết hạn. Hai ngày được lưu ở chi tiết phiếu và lô; dữ liệu ngày của lô cũ có thể là `NULL`.
 
 **Body:**
 
@@ -1161,7 +1165,7 @@ Trả phiếu cùng các dòng hàng, số lô, hạn sử dụng và số lư�
 
 ### `POST /api/admin/stock-receipts/{id}/cancel`
 
-Hủy trong transaction sau khi khóa phiếu, chi tiết, lô và sản phẩm. Chỉ hủy nếu mỗi lô còn nguyên số lượng nhập và tồn sản phẩm đủ để trừ; nếu đã xuất hàng, thiếu lô, phiếu đã hủy hoặc tồn kho không đủ thì trả `409`, kèm `errors.reason`. Hủy thành công đặt số lượng còn trong lô về 0, trừ tồn sản phẩm, ghi lịch sử và đánh dấu phiếu `DA_HUY`.
+Hủy trong transaction sau khi khóa phiếu, chi tiết, lô và sản phẩm. Chỉ hủy nếu mỗi lô còn nguyên số lượng nhập; nếu đã xuất hàng, thiếu lô hoặc phiếu đã hủy thì trả `409`, kèm `errors.reason`. Hủy thành công đặt số lượng còn trong lô về 0, đồng bộ lại bản sao tồn từ các lô còn khả dụng, ghi lịch sử và đánh dấu phiếu `DA_HUY`.
 
 ### `GET /api/admin/batches`
 
@@ -1169,7 +1173,7 @@ Trả lô còn hàng, sắp theo hạn sử dụng gần nhất. Query tùy ch�
 
 ### `GET /api/admin/stock-history`
 
-Query tùy chọn `product_id`, `page`, `per_page` (tối đa 50). Trả loại giao dịch, số lượng thay đổi có dấu, tồn sau giao dịch, tham chiếu, người thực hiện và thời gian.
+Query tùy chọn `product_id`, `page`, `per_page` (tối đa 50). Trả loại giao dịch, số lượng thay đổi có dấu, tồn sau giao dịch, tham chiếu, người thực hiện và thời gian. `pagination.total` là số bản ghi lịch sử, không phải tổng số lượng tồn; tồn khả dụng hiện tại được tính từ lô hợp lệ. Tổng biến động lịch sử có thể khác tồn khả dụng hiện tại do lô hết hạn hoặc phiếu nhập không còn hợp lệ.
 
 ### Chi tiết sản phẩm Admin
 
@@ -1179,7 +1183,7 @@ Query tùy chọn `product_id`, `page`, `per_page` (tối đa 50). Trả loại 
 
 ### `GET /api/admin/inventory/low-stock`
 
-Trả danh sách sản phẩm có `so_luong_ton <= muc_ton_toi_thieu`, gồm ID, tên, tồn hiện tại và ngưỡng. Ngưỡng có thể đặt khi tạo/sửa sản phẩm; mặc định lấy `stock.low_stock_threshold_default` trong `business.php`.
+Trả danh sách sản phẩm có tồn khả dụng `<= muc_ton_toi_thieu`, gồm ID, tên, tồn hiện tại và ngưỡng. Ngưỡng có thể đặt khi tạo/sửa sản phẩm; mặc định lấy `stock.low_stock_threshold_default` trong `business.php`.
 
 **Response — 200:** `data.products[]`; API chỉ dành cho Admin đã xác thực OTP.
 
@@ -1203,7 +1207,7 @@ Yêu cầu Admin đã xác thực OTP, cookie session và CSRF. Body:
 }
 ```
 
-`so_luong_moi` là tổng tồn mới, số nguyên từ 0 đến giới hạn kho; `ly_do` bắt buộc (tối đa 255 ký tự). Trong transaction, khóa sản phẩm và các lô bằng `SELECT ... FOR UPDATE`, xác nhận tổng lô khớp tồn sản phẩm. Khi giảm, trừ theo FEFO; khi tăng, bắt buộc ngày sản xuất và hạn sử dụng hợp lệ rồi tạo lô điều chỉnh. Ghi lịch sử `DIEU_CHINH`, chênh lệch có dấu, tồn sau điều chỉnh, Admin ID và lý do. Không cho tồn âm.
+`so_luong_moi` là tổng tồn khả dụng mới, số nguyên từ 0 đến giới hạn kho; `ly_do` bắt buộc (tối đa 255 ký tự). Trong transaction, khóa sản phẩm và các lô bằng `SELECT ... FOR UPDATE`; tồn hiện tại được tính từ lô, không đọc cột bản sao cũ. Khi giảm, trừ theo FEFO; khi tăng, bắt buộc ngày sản xuất và hạn sử dụng hợp lệ rồi tạo lô điều chỉnh. Sau đó đồng bộ `san_pham.so_luong_ton` và ghi lịch sử `DIEU_CHINH`, chênh lệch có dấu, tồn sau điều chỉnh, Admin ID và lý do. Không cho tồn âm. Cột tồn cũ bị lệch không làm thao tác thất bại; xung đột giữa các lô bị khóa vẫn trả `409`.
 
 **Response — 200:** `data` gồm tồn trước/sau, chênh lệch và ID lịch sử. **Lỗi:** `401/403` chưa xác thực Admin hoặc CSRF sai; `404` sản phẩm không tồn tại; `409` tồn sản phẩm và lô không khớp; `422` số lượng, lý do hoặc ngày lô không hợp lệ.
 
