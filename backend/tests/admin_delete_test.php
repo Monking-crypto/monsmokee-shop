@@ -9,6 +9,7 @@ require dirname(__DIR__) . '/core/Router.php';
 require dirname(__DIR__) . '/app/Middleware/AuthMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/AdminMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/CsrfMiddleware.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/ProductImageService.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/CategoryAdminController.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/ProductAdminController.php';

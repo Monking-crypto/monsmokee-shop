@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers\Admin;
 
+use App\Services\StockQuery;
 use PDO;
 use PDOException;
 use Logger;
@@ -99,19 +100,22 @@ final class ProductAdminController
             $list = $this->pdo->prepare(
                 'SELECT s.id, s.danh_muc_id, s.ten_san_pham, s.ten_khong_dau,
                         s.mo_ta, s.hinh_anh, s.don_vi_tinh, s.gia_ban,
-                        s.so_luong_ton, s.muc_ton_toi_thieu, s.trang_thai,
+                        COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                        s.muc_ton_toi_thieu, s.trang_thai,
                         s.giam_can_han, s.phan_tram_giam_can_han, s.luot_ban,
                         s.ngay_tao, s.ngay_cap_nhat, d.ten_danh_muc
                  FROM san_pham s
-                 JOIN danh_muc d ON d.id = s.danh_muc_id' . $where . '
+                 JOIN danh_muc d ON d.id = s.danh_muc_id
+                 ' . StockQuery::availableJoin('s') . $where . '
                  ORDER BY s.ngay_tao DESC, s.id DESC
                  LIMIT ? OFFSET ?'
             );
+            $list->bindValue(1, StockQuery::today(), PDO::PARAM_STR);
             foreach ($values as $index => $value) {
-                $list->bindValue($index + 1, $value);
+                $list->bindValue($index + 2, $value);
             }
-            $list->bindValue(count($values) + 1, $perPage, PDO::PARAM_INT);
-            $list->bindValue(count($values) + 2, $offset, PDO::PARAM_INT);
+            $list->bindValue(count($values) + 2, $perPage, PDO::PARAM_INT);
+            $list->bindValue(count($values) + 3, $offset, PDO::PARAM_INT);
             $list->execute();
             $products = array_map(
                 fn(array $row): array => $this->mapProduct($row),
@@ -140,15 +144,17 @@ final class ProductAdminController
         $query = $this->pdo->prepare(
             'SELECT s.id, s.danh_muc_id, s.ten_san_pham, s.ten_khong_dau,
                     s.mo_ta, s.hinh_anh, s.don_vi_tinh, s.gia_ban,
-                    s.so_luong_ton, s.muc_ton_toi_thieu, s.trang_thai,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                    s.muc_ton_toi_thieu, s.trang_thai,
                     s.giam_can_han, s.phan_tram_giam_can_han, s.luot_ban,
                     s.ngay_tao, s.ngay_cap_nhat, d.ten_danh_muc
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE s.id = ?
              LIMIT 1'
         );
-        $query->execute([$id]);
+        $query->execute([StockQuery::today(), $id]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             Response::error('Không tìm thấy sản phẩm', 404);

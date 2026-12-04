@@ -23,7 +23,7 @@ final class CheckoutService
     {
         $now = ($now ?? new DateTimeImmutable('now', $this->timezone))->setTimezone($this->timezone);
         $fulfillment = $this->fulfillmentInput($input);
-        $rows = $this->cartRows($userId);
+        $rows = $this->cartRows($userId, false, StockQuery::today($now));
         if ($rows === []) {
             throw new CheckoutException(422, 'Giỏ hàng đang trống', ['code' => 'CART_EMPTY']);
         }
@@ -103,12 +103,12 @@ final class CheckoutService
                 }
             }
 
-            $rows = $this->cartRows($userId, true);
+            $rows = $this->cartRows($userId, true, StockQuery::today($now));
             if ($rows === []) {
                 throw new CheckoutException(422, 'Giỏ hàng đang trống', ['code' => 'CART_EMPTY']);
             }
             $this->lockCartProducts($rows);
-            $rows = $this->cartRows($userId, true);
+            $rows = $this->cartRows($userId, true, StockQuery::today($now));
 
             $pricing = $this->priceRows($rows, $now, true);
             $area = null;
@@ -382,10 +382,10 @@ final class CheckoutService
         return ((int) $matches[1] * 60) + (int) $matches[2];
     }
 
-    private function cartRows(int $userId, bool $forUpdate = false): array
+    private function cartRows(int $userId, bool $forUpdate = false, ?string $today = null): array
     {
         $sql = 'SELECT c.san_pham_id, c.so_luong, s.id, s.ten_san_pham, s.don_vi_tinh,
-                       s.gia_ban, s.so_luong_ton, s.trang_thai AS san_pham_trang_thai,
+                       s.gia_ban, s.trang_thai AS san_pham_trang_thai,
                        d.trang_thai AS danh_muc_trang_thai
                 FROM gio_hang c
                 LEFT JOIN san_pham s ON s.id = c.san_pham_id
@@ -395,7 +395,19 @@ final class CheckoutService
             . ($forUpdate ? $this->forUpdateClause() : '');
         $query = $this->pdo->prepare($sql);
         $query->execute([$userId]);
-        return $query->fetchAll(PDO::FETCH_ASSOC);
+        $rows = $query->fetchAll(PDO::FETCH_ASSOC);
+        $quantities = StockQuery::quantities(
+            $this->pdo,
+            array_column($rows, 'san_pham_id'),
+            $today ?? StockQuery::today($this->timezone)
+        );
+        foreach ($rows as &$row) {
+            $row['so_luong_ton'] = $row['id'] === null
+                ? 0
+                : ($quantities[(int) $row['san_pham_id']] ?? 0);
+        }
+        unset($row);
+        return $rows;
     }
 
     private function priceRows(array $rows, DateTimeImmutable $now, bool $requireSellable): array

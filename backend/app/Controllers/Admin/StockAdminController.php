@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers\Admin;
 
+use App\Services\StockQuery;
 use DateTimeImmutable;
 use PDO;
 use Request;
@@ -60,7 +61,7 @@ final class StockAdminController
             sort($productIds, SORT_NUMERIC);
             $placeholders = implode(',', array_fill(0, count($productIds), '?'));
             $productsQuery = $this->pdo->prepare(
-                'SELECT id, so_luong_ton, trang_thai
+                'SELECT id, trang_thai
                  FROM san_pham
                  WHERE id IN (' . $placeholders . ')
                  ORDER BY id
@@ -71,6 +72,8 @@ final class StockAdminController
             foreach ($productsQuery->fetchAll(PDO::FETCH_ASSOC) as $product) {
                 $products[(int) $product['id']] = $product;
             }
+            $today = $this->today();
+            $stocksBefore = StockQuery::quantities($this->pdo, $productIds, $today);
             foreach ($productQuantities as $productId => $quantity) {
                 if (
                     !isset($products[$productId])
@@ -82,7 +85,7 @@ final class StockAdminController
                     ]);
                     return;
                 }
-                if ((int) $products[$productId]['so_luong_ton'] > self::MAX_QUANTITY - $quantity) {
+                if ($stocksBefore[$productId] > self::MAX_QUANTITY - $quantity) {
                     $this->pdo->rollBack();
                     Response::error('Tổng tồn kho vượt giới hạn', 422, [
                         'san_pham_id' => 'Số lượng nhập vượt giới hạn tồn kho',
@@ -140,24 +143,20 @@ final class StockAdminController
                 ]);
             }
 
-            $updateStock = $this->pdo->prepare(
-                'UPDATE san_pham
-                 SET so_luong_ton = so_luong_ton + ?
-                 WHERE id = ? AND so_luong_ton <= ?'
-            );
             $insertHistory = $this->pdo->prepare(
                 'INSERT INTO lich_su_kho
                     (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
                      tham_chieu_loai, tham_chieu_id, nguoi_thuc_hien_id, ghi_chu)
                  VALUES (?, \'NHAP_KHO\', ?, ?, \'PHIEU_NHAP\', ?, ?, ?)'
             );
+            $stocksAfter = StockQuery::quantities($this->pdo, $productIds, $today);
+            $updateStock = $this->pdo->prepare(
+                'UPDATE san_pham SET so_luong_ton = ? WHERE id = ?'
+            );
             foreach ($productQuantities as $productId => $quantity) {
-                $before = (int) $products[$productId]['so_luong_ton'];
-                $after = $before + $quantity;
-                $updateStock->execute([$quantity, $productId, self::MAX_QUANTITY - $quantity]);
-                if ($updateStock->rowCount() !== 1 || $after < $before) {
-                    throw new \RuntimeException('Không thể cập nhật tồn kho một cách an toàn.');
-                }
+                $before = $stocksBefore[$productId];
+                $after = $stocksAfter[$productId];
+                $updateStock->execute([$after, $productId]);
                 $insertHistory->execute([
                     $productId,
                     $quantity,
@@ -421,7 +420,7 @@ final class StockAdminController
             sort($productIds, SORT_NUMERIC);
             $placeholders = implode(',', array_fill(0, count($productIds), '?'));
             $productsQuery = $this->pdo->prepare(
-                'SELECT id, so_luong_ton
+                'SELECT id
                  FROM san_pham
                  WHERE id IN (' . $placeholders . ')
                  ORDER BY id
@@ -433,28 +432,22 @@ final class StockAdminController
                 $products[(int) $product['id']] = $product;
             }
             foreach ($productQuantities as $productId => $quantity) {
-                if (
-                    !isset($products[$productId])
-                    || (int) $products[$productId]['so_luong_ton'] < $quantity
-                ) {
+                if (!isset($products[$productId])) {
                     $this->pdo->rollBack();
                     Response::error('Không thể hủy phiếu: tồn kho hiện tại không đủ để trừ', 409, [
-                        'reason' => 'INSUFFICIENT_PRODUCT_STOCK',
+                        'reason' => 'PRODUCT_NOT_FOUND',
                         'san_pham_id' => $productId,
                     ]);
                     return;
                 }
             }
+            $today = $this->today();
+            $stocksBefore = StockQuery::quantities($this->pdo, $productIds, $today);
 
             $updateBatch = $this->pdo->prepare(
                 'UPDATE lo_hang
                  SET so_luong_con = 0
                  WHERE id = ? AND so_luong_con = so_luong_nhap'
-            );
-            $updateProduct = $this->pdo->prepare(
-                'UPDATE san_pham
-                 SET so_luong_ton = so_luong_ton - ?
-                 WHERE id = ? AND so_luong_ton >= ?'
             );
             $insertHistory = $this->pdo->prepare(
                 'INSERT INTO lich_su_kho
@@ -469,13 +462,21 @@ final class StockAdminController
                     throw new \RuntimeException('Lô hàng thay đổi trong lúc hủy phiếu.');
                 }
             }
+            $cancel = $this->pdo->prepare(
+                'UPDATE phieu_nhap_kho SET trang_thai = \'DA_HUY\' WHERE id = ? AND trang_thai = \'HOAN_THANH\''
+            );
+            $cancel->execute([$id]);
+            if ($cancel->rowCount() !== 1) {
+                throw new \RuntimeException('Không thể cập nhật trạng thái phiếu nhập.');
+            }
+            $stocksAfter = StockQuery::quantities($this->pdo, $productIds, $today);
+            $updateProduct = $this->pdo->prepare(
+                'UPDATE san_pham SET so_luong_ton = ? WHERE id = ?'
+            );
             foreach ($productQuantities as $productId => $quantity) {
-                $before = (int) $products[$productId]['so_luong_ton'];
-                $after = $before - $quantity;
-                $updateProduct->execute([$quantity, $productId, $quantity]);
-                if ($updateProduct->rowCount() !== 1 || $after < 0) {
-                    throw new \RuntimeException('Không thể giảm tồn kho một cách an toàn.');
-                }
+                $before = $stocksBefore[$productId];
+                $after = $stocksAfter[$productId];
+                $updateProduct->execute([$after, $productId]);
                 $insertHistory->execute([
                     $productId,
                     -$quantity,
@@ -484,13 +485,6 @@ final class StockAdminController
                     (int) Session::get('user_id'),
                     'Hủy phiếu nhập ' . $receipt['ma_phieu'],
                 ]);
-            }
-            $cancel = $this->pdo->prepare(
-                'UPDATE phieu_nhap_kho SET trang_thai = \'DA_HUY\' WHERE id = ? AND trang_thai = \'HOAN_THANH\''
-            );
-            $cancel->execute([$id]);
-            if ($cancel->rowCount() !== 1) {
-                throw new \RuntimeException('Không thể cập nhật trạng thái phiếu nhập.');
             }
             $this->pdo->commit();
         } catch (Throwable $error) {
@@ -614,12 +608,16 @@ final class StockAdminController
 
     public function lowStock(Request $request, array $params = []): void
     {
-        $query = $this->pdo->query(
-            'SELECT id AS san_pham_id, ten_san_pham, so_luong_ton, muc_ton_toi_thieu
-             FROM san_pham
-             WHERE so_luong_ton <= muc_ton_toi_thieu
-             ORDER BY so_luong_ton ASC, id ASC'
+        $query = $this->pdo->prepare(
+            'SELECT s.id AS san_pham_id, s.ten_san_pham,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                    s.muc_ton_toi_thieu
+             FROM san_pham s
+             ' . StockQuery::availableJoin('s') . '
+             WHERE COALESCE(available_stock.so_luong_ton, 0) <= s.muc_ton_toi_thieu
+             ORDER BY so_luong_ton ASC, s.id ASC'
         );
+        $query->execute([$this->today()]);
         $products = array_map(
             static fn(array $row): array => [
                 'san_pham_id' => (int) $row['san_pham_id'],
@@ -657,7 +655,7 @@ final class StockAdminController
         $this->pdo->beginTransaction();
         try {
             $productQuery = $this->pdo->prepare(
-                'SELECT id, so_luong_ton FROM san_pham WHERE id = ? FOR UPDATE'
+                'SELECT id FROM san_pham WHERE id = ? FOR UPDATE'
             );
             $productQuery->execute([$productId]);
             $product = $productQuery->fetch(PDO::FETCH_ASSOC);
@@ -667,27 +665,19 @@ final class StockAdminController
                 return;
             }
 
-            $oldQuantity = (int) $product['so_luong_ton'];
+            $today = $this->today();
+            $oldQuantity = StockQuery::quantity($this->pdo, $productId, $today);
             $delta = $newQuantity - $oldQuantity;
             if ($delta !== 0) {
                 $batchesQuery = $this->pdo->prepare(
                     'SELECT b.id, b.so_luong_con
                      FROM lo_hang b
-                     WHERE b.san_pham_id = ? AND b.so_luong_con > 0
-                       AND (
-                           b.chi_tiet_phieu_nhap_id IS NULL
-                           OR EXISTS (
-                               SELECT 1
-                               FROM chi_tiet_phieu_nhap d
-                               JOIN phieu_nhap_kho p ON p.id = d.phieu_nhap_id
-                               WHERE d.id = b.chi_tiet_phieu_nhap_id
-                                 AND p.trang_thai = \'HOAN_THANH\'
-                           )
-                       )
+                     WHERE b.san_pham_id = ?
+                       AND ' . StockQuery::availableLotConditions('b') . '
                      ORDER BY (b.han_su_dung IS NULL) ASC, b.han_su_dung ASC, b.id ASC
                      FOR UPDATE'
                 );
-                $batchesQuery->execute([$productId]);
+                $batchesQuery->execute([$productId, $today]);
                 $batches = $batchesQuery->fetchAll(PDO::FETCH_ASSOC);
                 $batchTotal = array_sum(array_map(
                     static fn(array $batch): int => (int) $batch['so_luong_con'],
@@ -766,17 +756,12 @@ final class StockAdminController
                     ]);
                 }
 
-                $updateProduct = $this->pdo->prepare(
-                    'UPDATE san_pham
-                     SET so_luong_ton = ?
-                     WHERE id = ? AND so_luong_ton = ?'
-                );
-                $updateProduct->execute([$newQuantity, $productId, $oldQuantity]);
-                if ($updateProduct->rowCount() !== 1) {
-                    throw new \RuntimeException('Không thể cập nhật tồn kho một cách an toàn.');
-                }
             }
 
+            $actualNewQuantity = StockQuery::syncProductShadow($this->pdo, $productId, $today);
+            if ($actualNewQuantity !== $newQuantity) {
+                throw new \RuntimeException('Tồn khả dụng sau điều chỉnh không khớp số lượng yêu cầu.');
+            }
             $history = $this->pdo->prepare(
                 'INSERT INTO lich_su_kho
                     (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
@@ -786,7 +771,7 @@ final class StockAdminController
             $history->execute([
                 $productId,
                 $delta,
-                $newQuantity,
+                $actualNewQuantity,
                 (int) Session::get('user_id'),
                 $reason,
             ]);

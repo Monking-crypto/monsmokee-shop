@@ -10,6 +10,7 @@ require dirname(__DIR__) . '/core/Router.php';
 require dirname(__DIR__) . '/core/Logger.php';
 require dirname(__DIR__) . '/app/Middleware/AuthMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/AdminMiddleware.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/AdminStatisticsService.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/DashboardController.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/StatisticsController.php';
@@ -80,7 +81,6 @@ $createDatabase = static function (): PDO {
 $timezone = new DateTimeZone('Asia/Ho_Chi_Minh');
 $today = new DateTimeImmutable('today', $timezone);
 $todayText = $today->format('Y-m-d');
-$tomorrowText = $today->modify('+1 day')->format('Y-m-d');
 $yesterdayText = $today->modify('-1 day')->format('Y-m-d');
 $pdo = $createDatabase();
 $userInsert = $pdo->prepare(
@@ -162,7 +162,7 @@ $addOrder = static function (
 };
 $addOrder('MS-001', 1, 'THANH_CONG', $todayText . ' 00:00:00', $todayText . ' 00:00:00', 2000, 3500, [[1, 2, 1000]]);
 $addOrder('MS-002', 1, 'THANH_CONG', $todayText . ' 23:59:59', $todayText . ' 23:59:59', 3000, 4500, [[1, 3, 1000]], 'CLICK_COLLECT');
-$addOrder('MS-003', 1, 'THANH_CONG', $tomorrowText . ' 00:00:00', $tomorrowText . ' 00:00:00', 10000, 12000, [[2, 10, 1000]]);
+$addOrder('MS-003', 1, 'THANH_CONG', '2020-01-02 00:00:00', '2020-01-02 00:00:00', 10000, 12000, [[2, 10, 1000]]);
 $addOrder('MS-004', 1, 'DA_HUY', $todayText . ' 09:00:00', null, 99000, 99999, [[2, 99, 1000]]);
 $addOrder('MS-005', 1, 'CHO_XU_LY', $todayText . ' 10:00:00', null, 1000, 2000);
 $addOrder('MS-006', 1, 'DANG_GIAO', $todayText . ' 11:00:00', null, 2000, 3000);
@@ -200,7 +200,7 @@ $topByQuantity = $service->topProducts([
     'sort' => 'quantity',
 ]);
 $assert($topByQuantity['products'][0]['san_pham_id'] === 1, 'Quantity sorting must rank product A first');
-$assert($topByQuantity['products'][0]['so_luong_ban'] === 5, 'Canceled and next-day units must not be counted');
+$assert($topByQuantity['products'][0]['so_luong_ban'] === 5, 'Canceled and out-of-range units must not be counted');
 $topByRevenue = $service->topProducts([
     'from' => $todayText,
     'to' => $todayText,
@@ -222,13 +222,13 @@ $assert($inventory['gia_tri_ton_kho_theo_gia_nhap'] === 1300, 'Inventory value m
 $assert($inventory['so_san_pham_theo_muc'] === [
     'tong_san_pham' => 4,
     'het_hang' => 1,
-    'sap_het' => 2,
-    'du_hang' => 1,
+    'sap_het' => 3,
+    'du_hang' => 0,
 ], 'Inventory product levels must be counted exactly');
 $assert(count($inventory['lo_sap_het_han']) === 2, 'Expiring lot list must include the tenth day boundary and exclude canceled receipts');
 $assert(count($inventory['lo_da_het_han_con_ton']) === 1, 'Expired lot list must exclude empty lots');
 $assert($inventory['lo_sap_het_han'][0]['han_su_dung'] === $today->modify('+5 days')->format('Y-m-d'), 'Expiring lots must sort by date');
-$assert(count($inventory['san_pham_sap_het']) === 3, 'Low-stock product list must follow the configured per-product thresholds');
+$assert(count($inventory['san_pham_sap_het']) === 4, 'Low-stock product list must follow the configured per-product thresholds');
 
 $dayBeforeYesterday = $today->modify('-2 days')->format('Y-m-d');
 $customers = $service->customers(['from' => $dayBeforeYesterday, 'to' => $todayText]);

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 require dirname(__DIR__) . '/app/Services/ShippingService.php';
 require dirname(__DIR__) . '/app/Services/CheckoutService.php';
@@ -45,7 +46,12 @@ $pdo->exec(
          ngay_bat_dau TEXT NOT NULL, ngay_ket_thuc TEXT NOT NULL
      );
      CREATE TABLE khuyen_mai_san_pham (khuyen_mai_id INTEGER NOT NULL, san_pham_id INTEGER NOT NULL);
-     CREATE TABLE lo_hang (san_pham_id INTEGER NOT NULL, so_luong_con INTEGER NOT NULL, han_su_dung TEXT NOT NULL);
+     CREATE TABLE lo_hang (
+         san_pham_id INTEGER NOT NULL, so_luong_con INTEGER NOT NULL,
+         han_su_dung TEXT NOT NULL, chi_tiet_phieu_nhap_id INTEGER NULL
+     );
+     CREATE TABLE chi_tiet_phieu_nhap (id INTEGER PRIMARY KEY, phieu_nhap_id INTEGER NOT NULL);
+     CREATE TABLE phieu_nhap_kho (id INTEGER PRIMARY KEY, trang_thai TEXT NOT NULL);
      CREATE TABLE rate_limit (
          id INTEGER PRIMARY KEY AUTOINCREMENT, khoa TEXT NOT NULL UNIQUE,
          so_lan INTEGER NOT NULL DEFAULT 0, bat_dau TEXT NOT NULL, khoa_den TEXT NULL
@@ -96,7 +102,11 @@ $pdo->exec(
      INSERT INTO khuyen_mai_san_pham VALUES
          (1, 2), (1, 100), (1, 101), (1, 102), (1, 103),
          (1, 104), (1, 105), (1, 106), (1, 107), (1, 108);
-     INSERT INTO lo_hang VALUES (3, 5, '2026-03-10');"
+     INSERT INTO lo_hang (san_pham_id, so_luong_con, han_su_dung) VALUES
+        (1, 50, '2027-03-10'),
+        (2, 20, '2027-03-10'),
+        (3, 5, '2026-03-10'),
+        (3, 15, '2027-03-10');"
 );
 
 $business = [
@@ -217,10 +227,10 @@ $expectStatus(
 $insertCart(1, 4);
 $expectStatus(static fn() => $service->createOrder(1, $baseOrder(), null, $now), 422, 'Hidden category product');
 $pdo->exec('DELETE FROM gio_hang');
-$pdo->exec('UPDATE san_pham SET so_luong_ton = 0 WHERE id = 1');
+$pdo->exec('UPDATE lo_hang SET so_luong_con = 0 WHERE san_pham_id = 1');
 $insertCart(1, 1, 1);
 $expectStatus(static fn() => $service->createOrder(1, $baseOrder(), null, $now), 422, 'Out-of-stock product');
-$pdo->exec('UPDATE san_pham SET so_luong_ton = 50 WHERE id = 1');
+$pdo->exec('UPDATE lo_hang SET so_luong_con = 50 WHERE san_pham_id = 1');
 $pdo->exec('DELETE FROM gio_hang');
 $insertCart(1, 1, 51);
 $expectStatus(static fn() => $service->createOrder(1, $baseOrder(), null, $now), 422, 'Insufficient stock');
@@ -289,7 +299,7 @@ $assert($nearExpiryPrice['items'][0]['phan_tram_giam'] === 50, 'Near-expiry pric
 $codes['Near-expiry promotion price'] = 200;
 $pdo->exec('DELETE FROM gio_hang');
 $insertCart(1, 2);
-$pdo->exec("INSERT INTO lo_hang VALUES (2, 3, '2026-03-10')");
+$pdo->exec("INSERT INTO lo_hang (san_pham_id, so_luong_con, han_su_dung) VALUES (2, 3, '2026-03-10')");
 $higherDiscount = $service->preview(1, ['hinh_thuc_nhan' => 'CLICK_COLLECT'], $now);
 $assert($higherDiscount['items'][0]['phan_tram_giam'] === 50, 'Higher near-expiry discount must win without stacking.');
 $codes['Higher promotion wins'] = 200;

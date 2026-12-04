@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/core/Request.php';
 require dirname(__DIR__) . '/core/Response.php';
+require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 require dirname(__DIR__) . '/app/Services/ProductImageService.php';
 require dirname(__DIR__) . '/app/Controllers/Customer/ProductController.php';

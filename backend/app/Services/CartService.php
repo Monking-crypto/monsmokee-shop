@@ -18,21 +18,24 @@ final class CartService
         $this->maxQuantity = max(1, (int) ($business['cart']['max_qty_per_line'] ?? 99));
     }
 
-    public function rows(?int $userId): array
+    public function rows(?int $userId, ?string $today = null): array
     {
+        $today ??= StockQuery::today();
         if ($userId !== null) {
             $query = $this->pdo->prepare(
                 'SELECT c.san_pham_id, c.so_luong,
                         s.id, s.ten_san_pham, s.hinh_anh, s.don_vi_tinh, s.gia_ban,
-                        s.so_luong_ton, s.trang_thai AS san_pham_trang_thai,
+                        COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                        s.trang_thai AS san_pham_trang_thai,
                         d.trang_thai AS danh_muc_trang_thai
                  FROM gio_hang c
                  LEFT JOIN san_pham s ON s.id = c.san_pham_id
                  LEFT JOIN danh_muc d ON d.id = s.danh_muc_id
+                 ' . StockQuery::availableJoin('s') . '
                  WHERE c.user_id = ?
                  ORDER BY c.id'
             );
-            $query->execute([$userId]);
+            $query->execute([$today, $userId]);
             return $query->fetchAll(PDO::FETCH_ASSOC);
         }
 
@@ -44,15 +47,17 @@ final class CartService
         $placeholders = implode(', ', array_fill(0, count($ids), '?'));
         $query = $this->pdo->prepare(
             'SELECT s.id AS san_pham_id, s.id, s.ten_san_pham, s.hinh_anh,
-                    s.don_vi_tinh, s.gia_ban, s.so_luong_ton,
+                    s.don_vi_tinh, s.gia_ban,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
                     s.trang_thai AS san_pham_trang_thai,
                     d.trang_thai AS danh_muc_trang_thai
              FROM san_pham s
              LEFT JOIN danh_muc d ON d.id = s.danh_muc_id
+             ' . StockQuery::availableJoin('s') . '
              WHERE s.id IN (' . $placeholders . ')
              ORDER BY s.id'
         );
-        $query->execute($ids);
+        $query->execute(array_merge([$today], $ids));
         $products = [];
         foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $product) {
             $id = (int) $product['san_pham_id'];
@@ -82,10 +87,11 @@ final class CartService
         return $rows;
     }
 
-    public function add(int $productId, int $quantity, ?int $userId): void
+    public function add(int $productId, int $quantity, ?int $userId, ?string $today = null): void
     {
+        $today ??= StockQuery::today();
         if ($userId === null) {
-            $product = $this->sellableProduct($productId);
+            $product = $this->sellableProduct($productId, false, $today);
             $current = $this->quantity($productId, null);
             $this->validateQuantity($quantity, (int) $product['so_luong_ton'], $current);
             $guestCart = $this->guestCart();
@@ -96,7 +102,7 @@ final class CartService
 
         $this->pdo->beginTransaction();
         try {
-            $product = $this->sellableProduct($productId, true);
+            $product = $this->sellableProduct($productId, true, $today);
             $current = $this->quantity($productId, $userId, true);
             $this->validateQuantity($quantity, (int) $product['so_luong_ton'], $current);
             $newQuantity = $current + $quantity;
@@ -115,10 +121,11 @@ final class CartService
         }
     }
 
-    public function update(int $productId, int $quantity, ?int $userId): void
+    public function update(int $productId, int $quantity, ?int $userId, ?string $today = null): void
     {
+        $today ??= StockQuery::today();
         if ($userId === null) {
-            $product = $this->sellableProduct($productId);
+            $product = $this->sellableProduct($productId, false, $today);
             $this->validateQuantity($quantity, (int) $product['so_luong_ton']);
             $guestCart = $this->guestCart();
             if (!array_key_exists($productId, $guestCart)) {
@@ -131,7 +138,7 @@ final class CartService
 
         $this->pdo->beginTransaction();
         try {
-            $product = $this->sellableProduct($productId, true);
+            $product = $this->sellableProduct($productId, true, $today);
             $this->validateQuantity($quantity, (int) $product['so_luong_ton']);
             if ($this->quantity($productId, $userId, true) === 0) {
                 throw new InvalidArgumentException('Sản phẩm không có trong giỏ hàng.');
@@ -187,7 +194,7 @@ final class CartService
         $this->pdo->beginTransaction();
         try {
             foreach ($guestCart as $productId => $guestQuantity) {
-                $product = $this->product($productId, true);
+                $product = $this->product($productId, true, StockQuery::today());
                 $existingQuantity = $this->quantity($productId, $userId, true);
                 $desiredQuantity = $existingQuantity + $guestQuantity;
                 $availableQuantity = $product !== false
@@ -237,9 +244,13 @@ final class CartService
         return ['adjusted_items' => $adjustedItems];
     }
 
-    private function sellableProduct(int $productId, bool $forUpdate = false): array
+    private function sellableProduct(
+        int $productId,
+        bool $forUpdate = false,
+        ?string $today = null
+    ): array
     {
-        $product = $this->product($productId, $forUpdate);
+        $product = $this->product($productId, $forUpdate, $today ?? StockQuery::today());
         if (
             $product === false
             || (int) $product['trang_thai'] !== 1
@@ -251,17 +262,30 @@ final class CartService
         return $product;
     }
 
-    private function product(int $productId, bool $forUpdate = false): array|false
+    private function product(
+        int $productId,
+        bool $forUpdate = false,
+        ?string $today = null
+    ): array|false
     {
         $query = $this->pdo->prepare(
-            'SELECT s.id, s.trang_thai, s.so_luong_ton, d.trang_thai AS danh_muc_trang_thai
+            'SELECT s.id, s.trang_thai,
+                    d.trang_thai AS danh_muc_trang_thai
              FROM san_pham s
              LEFT JOIN danh_muc d ON d.id = s.danh_muc_id
              WHERE s.id = ?
              LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : '')
         );
         $query->execute([$productId]);
-        return $query->fetch(PDO::FETCH_ASSOC);
+        $product = $query->fetch(PDO::FETCH_ASSOC);
+        if ($product !== false) {
+            $product['so_luong_ton'] = StockQuery::quantity(
+               $this->pdo,
+               $productId,
+               $today ?? StockQuery::today()
+            );
+        }
+        return $product;
     }
 
     private function quantity(int $productId, ?int $userId, bool $forUpdate = false): int

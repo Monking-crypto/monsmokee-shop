@@ -6,6 +6,7 @@ namespace App\Controllers\Customer;
 use App\Services\CartService;
 use App\Services\ProductImageService;
 use App\Services\PromotionService;
+use App\Services\StockQuery;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -39,7 +40,7 @@ final class CartController
         $subtotal = 0;
         $discountTotal = 0;
         $total = 0;
-        foreach ($this->cartService->rows($userId) as $row) {
+        foreach ($this->cartService->rows($userId, StockQuery::today($now)) as $row) {
             $productId = (int) $row['san_pham_id'];
             $quantity = (int) $row['so_luong'];
             $exists = $row['id'] !== null;
@@ -114,11 +115,20 @@ final class CartController
             ]);
             return;
         }
+        $now = $this->requestTime($request->query['now'] ?? null);
+        if ($now === null) {
+            return;
+        }
         $userId = $this->userId();
         if ($userId === false) {
             return;
         }
-        $this->mutate(fn() => $this->cartService->add($productId, $quantity, $userId));
+        $this->mutate(fn() => $this->cartService->add(
+            $productId,
+            $quantity,
+            $userId,
+            StockQuery::today($now)
+        ));
     }
 
     public function updateItem(Request $request, array $params = []): void
@@ -138,11 +148,20 @@ final class CartController
             ]);
             return;
         }
+        $now = $this->requestTime($request->query['now'] ?? null);
+        if ($now === null) {
+            return;
+        }
         $userId = $this->userId();
         if ($userId === false) {
             return;
         }
-        $this->mutate(fn() => $this->cartService->update($productId, $quantity, $userId));
+        $this->mutate(fn() => $this->cartService->update(
+            $productId,
+            $quantity,
+            $userId,
+            StockQuery::today($now)
+        ));
     }
 
     public function deleteItem(Request $request, array $params = []): void

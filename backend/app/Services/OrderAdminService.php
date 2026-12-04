@@ -314,7 +314,6 @@ final class OrderAdminService
 
             $allocations = [];
             $shortages = [];
-            $stocksAfter = [];
             foreach ($quantities as $productId => $needed) {
                 $product = $products[$productId] ?? null;
                 if ($product === null) {
@@ -326,7 +325,7 @@ final class OrderAdminService
                     static fn(array $batch): int => (int) $batch['so_luong_con'],
                     $batches
                 ));
-                $available = min((int) $product['so_luong_ton'], $availableBatches);
+                $available = $availableBatches;
                 if ($available < $needed) {
                     $shortages[] = [
                         'san_pham_id' => $productId,
@@ -355,7 +354,6 @@ final class OrderAdminService
                     }
                 }
                 $allocations[$productId] = $productAllocations;
-                $stocksAfter[$productId] = (int) $product['so_luong_ton'] - $needed;
             }
             if ($shortages !== []) {
                 throw new OrderAdminException(409, 'Không đủ tồn kho để xác nhận đơn hàng', [
@@ -398,21 +396,22 @@ final class OrderAdminService
                 }
             }
 
-            $productUpdate = $this->pdo->prepare(
-                'UPDATE san_pham SET so_luong_ton = so_luong_ton - ?
-                 WHERE id = ? AND so_luong_ton >= ?'
-            );
             $historyStock = $this->pdo->prepare(
                 'INSERT INTO lich_su_kho
                     (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
                      tham_chieu_loai, tham_chieu_id, nguoi_thuc_hien_id, ghi_chu)
                  VALUES (?, \'BAN_HANG\', ?, ?, \'DON_HANG\', ?, ?, ?)'
             );
+            $stocksAfter = StockQuery::quantities(
+                $this->pdo,
+                array_keys($quantities),
+                StockQuery::today($this->timezone)
+            );
+            $productUpdate = $this->pdo->prepare(
+                'UPDATE san_pham SET so_luong_ton = ? WHERE id = ?'
+            );
             foreach ($quantities as $productId => $quantity) {
-                $productUpdate->execute([$quantity, $productId, $quantity]);
-                if ($productUpdate->rowCount() !== 1) {
-                    throw new RuntimeException('ORDER_PRODUCT_UPDATE_FAILED');
-                }
+                $productUpdate->execute([$stocksAfter[$productId], $productId]);
                 $historyStock->execute([
                     $productId,
                     -$quantity,
@@ -638,8 +637,13 @@ final class OrderAdminService
                 throw new RuntimeException('ORDER_BATCH_RESTORE_FAILED');
             }
         }
+        $stocksAfter = StockQuery::quantities(
+            $this->pdo,
+            array_keys($quantities),
+            StockQuery::today($this->timezone)
+        );
         $restoreProduct = $this->pdo->prepare(
-            'UPDATE san_pham SET so_luong_ton = so_luong_ton + ? WHERE id = ?'
+            'UPDATE san_pham SET so_luong_ton = ? WHERE id = ?'
         );
         $history = $this->pdo->prepare(
             'INSERT INTO lich_su_kho
@@ -648,11 +652,8 @@ final class OrderAdminService
              VALUES (?, \'HUY_DON\', ?, ?, \'DON_HANG\', ?, ?, ?)'
         );
         foreach ($quantities as $productId => $quantity) {
-            $after = (int) $products[$productId]['so_luong_ton'] + $quantity;
-            $restoreProduct->execute([$quantity, $productId]);
-            if ($restoreProduct->rowCount() !== 1) {
-                throw new RuntimeException('ORDER_PRODUCT_RESTORE_FAILED');
-            }
+            $after = $stocksAfter[$productId];
+            $restoreProduct->execute([$after, $productId]);
             $history->execute([
                 $productId,
                 $quantity,
@@ -696,7 +697,7 @@ final class OrderAdminService
         }
         $placeholders = implode(',', array_fill(0, count($productIds), '?'));
         $query = $this->pdo->prepare(
-            'SELECT id, ten_san_pham, so_luong_ton
+            'SELECT id, ten_san_pham
              FROM san_pham WHERE id IN (' . $placeholders . ')
              ORDER BY id FOR UPDATE'
         );
@@ -713,22 +714,11 @@ final class OrderAdminService
         $query = $this->pdo->prepare(
             'SELECT b.id, b.so_luong_con
              FROM lo_hang b
-             WHERE b.san_pham_id = ? AND b.so_luong_con > 0
-               AND (b.han_su_dung IS NULL OR b.han_su_dung >= CURRENT_DATE)
-               AND (
-                   b.chi_tiet_phieu_nhap_id IS NULL
-                   OR EXISTS (
-                       SELECT 1
-                       FROM chi_tiet_phieu_nhap d
-                       JOIN phieu_nhap_kho p ON p.id = d.phieu_nhap_id
-                       WHERE d.id = b.chi_tiet_phieu_nhap_id
-                         AND p.trang_thai = \'HOAN_THANH\'
-                   )
-               )
+             WHERE b.san_pham_id = ? AND ' . StockQuery::availableLotConditions('b') . '
              ORDER BY (b.han_su_dung IS NULL) ASC, b.han_su_dung ASC, b.id ASC
              FOR UPDATE'
         );
-        $query->execute([$productId]);
+        $query->execute([$productId, StockQuery::today($this->timezone)]);
         return $query->fetchAll(PDO::FETCH_ASSOC);
     }
 
