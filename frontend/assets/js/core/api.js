@@ -1,6 +1,7 @@
 // api.js - client REST: tự gắn CSRF, parse envelope, xử lý lỗi theo mã HTTP
 import { CONFIG } from './config.js';
 import { toast, notImplemented } from './ui.js';
+import { fromApiResponse, toApiRequest } from './adapters.js';
 
 export class ApiError extends Error {
   constructor(status, message, errors = null, retryAfterSeconds = 0, isCsrf = false, data = null) {
@@ -230,13 +231,13 @@ async function raw(method, path, body, extraHeaders) {
 /** Trả về `data` khi thành công; ném ApiError khi thất bại. */
 export async function request(method, path, body, options = {}) {
   let out;
-  try { out = await raw(method, path, body, options.headers); }
+  try { out = await raw(method, path, toApiRequest(path, body, method), options.headers); }
   catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   const { status, json } = out;
-  if (status >= 200 && status < 300 && json?.success) return json.data;
+  if (status >= 200 && status < 300 && json?.success) return fromApiResponse(path, json.data, method);
   const errors = json?.errors ?? null;
   const csrfFailure = status === 403 && isCsrfFailure(json);
   if (status === 401 && errors?.code === 'SESSION_EXPIRED') {

@@ -1,12 +1,30 @@
 // format.js - định dạng tiền, ngày, bỏ dấu tiếng Việt
 const vnd = new Intl.NumberFormat('vi-VN');
-export const formatVnd = (n) => `${vnd.format(Math.round(Number(n) || 0))}đ`;
-const p2 = (n) => String(n).padStart(2, '0');
+export const formatVnd = (n) => {
+  const value = Number(n);
+  return `${vnd.format(Number.isSafeInteger(value) ? value : 0)}đ`;
+};
+
+function parseDate(value) {
+  if (value instanceof Date) return value;
+  const raw = String(value ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return new Date(`${raw}T00:00:00+07:00`);
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(raw)) {
+    return new Date(`${raw.replace(' ', 'T')}+07:00`);
+  }
+  return new Date(raw);
+}
+
 export function formatDate(value, withTime = false) {
-  const d = value instanceof Date ? value : new Date(value);
+  const d = parseDate(value);
   if (Number.isNaN(d.getTime())) return '';
-  const date = `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()}`;
-  return withTime ? `${date} ${p2(d.getHours())}:${p2(d.getMinutes())}` : date;
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
+  }).format(d).replace(',', '');
 }
 export function formatPromotionDate(value) {
   if (value === null || value === undefined || value === '') return '';

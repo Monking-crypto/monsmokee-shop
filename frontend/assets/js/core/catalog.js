@@ -2,22 +2,6 @@
 import { api } from './api.js';
 import { CONFIG } from './config.js';
 
-const CATEGORY_ICONS = {
-  'banh-keo': 'cookie',
-  'mi-goi': 'cup-hot',
-  bia: 'cup-straw',
-  sua: 'cup-straw',
-  'nuoc-giai-khat': 'droplet',
-  've-sinh-gia-dinh': 'house',
-  'do-cung': 'flower1',
-  'cham-soc-ca-nhan': 'person-heart',
-  'gia-vi': 'basket',
-  'thuoc-la': 'dash-circle',
-  'do-dung-gia-dinh': 'house-heart',
-  trung: 'egg',
-  kem: 'snow',
-};
-
 const PLACEHOLDER_IMAGE = new URL('../../img/placeholder-product.svg', import.meta.url).href;
 let categoriesPromise;
 
@@ -25,11 +9,7 @@ export async function getCategories() {
   if (!categoriesPromise) {
     categoriesPromise = api.get('/categories').then((data) => {
       const categories = Array.isArray(data) ? data : data?.categories;
-      if (!Array.isArray(categories)) throw new Error('Dữ liệu danh mục từ máy chủ không hợp lệ.');
-      return categories.map((category) => ({
-        ...category,
-        icon: category.icon || CATEGORY_ICONS[category.slug] || 'box',
-      }));
+      return Array.isArray(categories) ? categories : [];
     }).catch((error) => {
       categoriesPromise = null;
       throw error;
@@ -47,21 +27,10 @@ export async function getProducts(query = new URLSearchParams()) {
   }
   const suffix = params.toString();
   const data = await api.get(`/products${suffix ? `?${suffix}` : ''}`);
-  const products = data?.products;
-  if (!Array.isArray(products)) throw new Error('Dữ liệu sản phẩm từ máy chủ không hợp lệ.');
-  const source = data.pagination || data;
-  const page = Number(source.page) || 1;
-  const perPage = Number(source.per_page) || products.length;
-  const total = Number.isFinite(Number(source.total)) ? Number(source.total) : products.length;
-  const totalPages = Number(source.total_pages) || Math.ceil(total / (perPage || 1));
   return {
-    products,
-    pagination: {
-      page,
-      per_page: perPage,
-      total,
-      total_pages: totalPages,
-      has_more: typeof source.has_more === 'boolean' ? source.has_more : page < totalPages,
+    products: Array.isArray(data?.products) ? data.products : [],
+    pagination: data?.pagination || {
+      page: 1, per_page: 12, total: 0, total_pages: 1, has_more: false,
     },
   };
 }
