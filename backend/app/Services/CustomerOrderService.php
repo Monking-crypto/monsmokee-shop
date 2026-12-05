@@ -62,18 +62,26 @@ final class CustomerOrderService
         $query = $this->pdo->prepare(
             'SELECT id, ma_don, hinh_thuc_nhan, phuong_thuc_thanh_toan, trang_thai,
                     tong_tien_hang, so_tien_duoc_giam, phi_van_chuyen,
-                    tong_thanh_toan, ngay_tao, gio_hen_lay
+                    tong_thanh_toan, ngay_tao, gio_hen_lay, ly_do_huy, ngay_huy
              FROM don_hang' . $where . '
              ORDER BY ngay_tao DESC, id DESC
              LIMIT ' . $limit . ' OFFSET ' . $offset
         );
         $query->execute($values);
-        $orders = array_map(static function (array $row): array {
+        $rows = $query->fetchAll(PDO::FETCH_ASSOC);
+        $histories = $this->loadStatusHistories(array_map(
+            static fn(array $row): int => (int) $row['id'],
+            $rows
+        ));
+        $orders = array_map(function (array $row) use ($histories): array {
             foreach (['id', 'tong_tien_hang', 'so_tien_duoc_giam', 'phi_van_chuyen', 'tong_thanh_toan'] as $field) {
                 $row[$field] = (int) $row[$field];
             }
-            return $row;
-        }, $query->fetchAll(PDO::FETCH_ASSOC));
+            return $this->addCancellationDetails(
+                $row,
+                $histories[(int) $row['id']] ?? []
+            );
+        }, $rows);
 
         return [
             'orders' => $orders,
@@ -94,7 +102,8 @@ final class CustomerOrderService
                     tinh_snapshot, quan_huyen_snapshot, phuong_xa_snapshot,
                     khu_vuc_id, khoang_cach_km, gio_hen_lay, ghi_chu,
                     tong_tien_hang, so_tien_duoc_giam, phi_van_chuyen,
-                    tong_thanh_toan, ngay_tao, ngay_xac_nhan, ngay_hoan_thanh, ngay_huy
+                    tong_thanh_toan, ngay_tao, ngay_xac_nhan, ngay_hoan_thanh,
+                    ly_do_huy, ngay_huy
              FROM don_hang
              WHERE id = ? AND user_id = ?
              LIMIT 1'
@@ -127,9 +136,14 @@ final class CustomerOrderService
 
         $history = $this->pdo->prepare(
             'SELECT h.trang_thai_cu, h.trang_thai_moi, h.ghi_chu, h.ngay_tao,
-                    u.ho_ten AS nguoi_thuc_hien
+                    CASE
+                        WHEN h.nguoi_dung_id IS NULL THEN \'HE_THONG\'
+                        WHEN r.ten_vai_tro = \'Admin\' THEN \'CUA_HANG\'
+                        ELSE \'KHACH\'
+                    END AS nguoi_thuc_hien_loai
              FROM lich_su_don_hang h
              LEFT JOIN nguoi_dung u ON u.id = h.nguoi_dung_id
+             LEFT JOIN vai_tro r ON r.id = u.vai_tro_id
              WHERE h.don_hang_id = ?
              ORDER BY h.id'
         );
@@ -147,8 +161,8 @@ final class CustomerOrderService
                 'phuong_xa' => $order['phuong_xa_snapshot'],
             ];
 
-        return [
-            'order' => [
+        $statusHistory = $history->fetchAll(PDO::FETCH_ASSOC);
+        $orderDetails = [
                 'id' => (int) $order['id'],
                 'ma_don' => $order['ma_don'],
                 'hinh_thuc_nhan' => $order['hinh_thuc_nhan'],
@@ -170,8 +184,11 @@ final class CustomerOrderService
                 'ngay_xac_nhan' => $order['ngay_xac_nhan'],
                 'ngay_hoan_thanh' => $order['ngay_hoan_thanh'],
                 'ngay_huy' => $order['ngay_huy'],
-                'lich_su' => $history->fetchAll(PDO::FETCH_ASSOC),
-            ],
+                'ly_do_huy' => $order['ly_do_huy'],
+                'lich_su' => $statusHistory,
+        ];
+        return [
+            'order' => $this->addCancellationDetails($orderDetails, $statusHistory),
         ];
     }
 
@@ -265,6 +282,65 @@ final class CustomerOrderService
         return new CustomerOrderException(404, 'Không tìm thấy đơn hàng', [
             'code' => 'ORDER_NOT_FOUND',
         ]);
+    }
+
+    private function loadStatusHistories(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+        $placeholders = implode(', ', array_fill(0, count($orderIds), '?'));
+        $query = $this->pdo->prepare(
+            'SELECT h.don_hang_id, h.trang_thai_cu, h.trang_thai_moi,
+                    h.ghi_chu, h.ngay_tao,
+                    CASE
+                        WHEN h.nguoi_dung_id IS NULL THEN \'HE_THONG\'
+                        WHEN r.ten_vai_tro = \'Admin\' THEN \'CUA_HANG\'
+                        ELSE \'KHACH\'
+                    END AS nguoi_thuc_hien_loai
+             FROM lich_su_don_hang h
+             LEFT JOIN nguoi_dung u ON u.id = h.nguoi_dung_id
+             LEFT JOIN vai_tro r ON r.id = u.vai_tro_id
+             WHERE h.don_hang_id IN (' . $placeholders . ')
+             ORDER BY h.don_hang_id, h.id'
+        );
+        $query->execute($orderIds);
+        $histories = [];
+        foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $entry) {
+            $orderId = (int) $entry['don_hang_id'];
+            unset($entry['don_hang_id']);
+            $histories[$orderId][] = $entry;
+        }
+        return $histories;
+    }
+
+    private function addCancellationDetails(array $order, array $history): array
+    {
+        $order['lich_su'] = $history;
+        if (($order['trang_thai'] ?? null) === 'DA_HUY') {
+            $cancellation = null;
+            foreach ($history as $entry) {
+                if (($entry['trang_thai_moi'] ?? null) === 'DA_HUY') {
+                    $cancellation = $entry;
+                }
+            }
+            $cancellerType = $cancellation['nguoi_thuc_hien_loai'] ?? 'HE_THONG';
+            $reason = $order['ly_do_huy'] ?? null;
+            if (
+                ($reason === null || $reason === '')
+                && $cancellerType === 'HE_THONG'
+            ) {
+                $reason = 'Tự động hủy do quá hạn nhận hàng';
+            }
+            $order['ly_do_huy'] = $reason;
+            $order['thoi_diem_huy'] = $order['ngay_huy'] ?? null;
+            $order['nguoi_huy_loai'] = $cancellerType;
+        } else {
+            $order['ly_do_huy'] = null;
+            $order['thoi_diem_huy'] = null;
+            $order['nguoi_huy_loai'] = null;
+        }
+        return $order;
     }
 
     private function positiveInteger(mixed $value): ?int

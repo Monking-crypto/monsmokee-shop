@@ -5,6 +5,7 @@ namespace App\Controllers\Admin;
 
 use App\Services\OrderAdminException;
 use App\Services\OrderAdminService;
+use App\Services\OrderNotificationService;
 use Logger;
 use Request;
 use Response;
@@ -13,8 +14,10 @@ use Throwable;
 
 final class OrderAdminController
 {
-    public function __construct(private OrderAdminService $service)
-    {
+    public function __construct(
+        private OrderAdminService $service,
+        private ?OrderNotificationService $notifications = null
+    ) {
     }
 
     public function index(Request $request, array $params = []): void
@@ -37,14 +40,22 @@ final class OrderAdminController
     {
         $orderId = $this->orderId($params['id'] ?? null);
         $adminId = (int) Session::get('user_id');
-        $this->respond(fn(): array => $this->service->confirm($orderId, $adminId), 'Đã xác nhận đơn hàng');
+        $this->respond(function () use ($orderId, $adminId): array {
+            $result = $this->service->confirm($orderId, $adminId);
+            $this->notifyAfterResponse($orderId, OrderNotificationService::CONFIRMED);
+            return $result;
+        }, 'Đã xác nhận đơn hàng');
     }
 
     public function complete(Request $request, array $params = []): void
     {
         $orderId = $this->orderId($params['id'] ?? null);
         $adminId = (int) Session::get('user_id');
-        $this->respond(fn(): array => $this->service->complete($orderId, $adminId), 'Đã hoàn tất đơn hàng');
+        $this->respond(function () use ($orderId, $adminId): array {
+            $result = $this->service->complete($orderId, $adminId);
+            $this->notifyAfterResponse($orderId, OrderNotificationService::COMPLETED);
+            return $result;
+        }, 'Đã hoàn tất đơn hàng');
     }
 
     public function cancel(Request $request, array $params = []): void
@@ -54,13 +65,25 @@ final class OrderAdminController
         $reason = $input['ly_do'] ?? null;
         $adminId = (int) Session::get('user_id');
         $this->respond(
-            fn(): array => $this->service->cancel(
-                $orderId,
-                is_string($reason) ? $reason : '',
-                $adminId
-            ),
+            function () use ($orderId, $reason, $adminId): array {
+                $result = $this->service->cancel(
+                    $orderId,
+                    is_string($reason) ? $reason : '',
+                    $adminId
+                );
+                $this->notifyAfterResponse($orderId, OrderNotificationService::STORE_CANCELLED);
+                return $result;
+            },
             'Đã hủy đơn hàng'
         );
+    }
+
+    private function notifyAfterResponse(int $orderId, string $event): void
+    {
+        if ($this->notifications === null) {
+            return;
+        }
+        Response::afterResponse(fn(): mixed => $this->notifications->notify($orderId, $event));
     }
 
     private function respond(callable $action, string $successMessage): void

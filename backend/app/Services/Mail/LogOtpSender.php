@@ -3,8 +3,29 @@ declare(strict_types=1);
 
 namespace App\Services\Mail;
 
-final class LogOtpSender implements OtpSenderInterface
+final class LogOtpSender implements OtpSenderInterface, OrderNotificationSenderInterface
 {
+    public function sendOrderNotification(
+        string $email,
+        string $subject,
+        string $htmlBody,
+        string $textBody
+    ): void {
+        $baseDir = dirname(__DIR__, 3);
+        $mailDir = $baseDir . '/storage/mail_outbox';
+        if (!is_dir($mailDir)) {
+            mkdir($mailDir, 0775, true);
+        }
+
+        $fileName = date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.txt';
+        $content = "MON SMOKEE - Thông báo đơn hàng\n"
+            . 'Đến: ' . $email . "\n"
+            . 'Chủ đề: ' . $subject . "\n\n"
+            . "HTML:\n{$htmlBody}\n\n"
+            . "Văn bản:\n{$textBody}\n";
+        file_put_contents($mailDir . '/' . $fileName, $content, LOCK_EX);
+    }
+
     public function send(string|array $email, string $otp, string $purpose): void
     {
         $baseDir = dirname(__DIR__, 3);

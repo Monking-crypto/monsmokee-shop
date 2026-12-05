@@ -214,10 +214,10 @@ X-CSRF-Token: {{csrfForClickCollectOrder.response.body.data.csrf_token}}
   "lich_hen": "{{clickCollectAppointment}}"
 }
 
-### 16C Customer: danh sách đơn của chính mình (lọc trang_thai tùy chọn)
+### 16C/25 Customer: danh sách đơn; đơn đã hủy có lý do, thời điểm và loại người hủy
 GET http://localhost/monsmokee/backend/public/api/orders?page=1&per_page=20&trang_thai={{customerOrderStatus}}
 
-### 16C Customer: chi tiết đơn của chính mình
+### 16C/25 Customer: chi tiết và lịch sử; không trả ID/tên Admin trong lịch sử
 GET http://localhost/monsmokee/backend/public/api/orders/{{customerOrderId}}
 
 ### 16C Customer: hủy đơn còn CHO_XU_LY; lấy CSRF mới ngay trước PATCH
@@ -980,7 +980,7 @@ GET http://localhost/monsmokee/backend/public/api/admin/orders?page=1&per_page=2
 ### 17A Admin: chi tiết đơn và lô đã trừ (điền adminOrderId)
 GET http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}
 
-### 17A Admin: xác nhận đơn, chỉ trừ kho nếu đủ tồn
+### 17A/25 Admin: xác nhận đơn; email chủ đơn được gửi sau response nếu switch bật
 # @name csrfOrderConfirm
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -990,7 +990,7 @@ X-CSRF-Token: {{csrfOrderConfirm.response.body.data.csrf_token}}
 
 {}
 
-### 17A Admin: hoàn tất đơn đã xác nhận
+### 17A/25 Admin: hoàn tất; email mặc định tắt, cấu hình order_notifications.completed
 # @name csrfOrderComplete
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -1000,7 +1000,7 @@ X-CSRF-Token: {{csrfOrderComplete.response.body.data.csrf_token}}
 
 {}
 
-### 17A Admin: hủy đơn; nếu đã xác nhận thì hoàn kho đúng lô
+### 17A/25 Admin: hủy đơn; hoàn kho đúng lô và gửi email chủ đơn sau response
 # @name csrfOrderCancel
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -1011,6 +1011,9 @@ X-CSRF-Token: {{csrfOrderCancel.response.body.data.csrf_token}}
 {
   "ly_do": "{{orderCancelReason}}"
 }
+
+# MAIL_DRIVER=log ghi thư thử vào backend/storage/mail_outbox/.
+# Email chỉ gửi sau thao tác thành công; bật/tắt từng sự kiện trong backend/config/business.php.
 
 ### 16C Admin: danh sách đánh giá, bộ lọc có thể để trống
 GET http://localhost/monsmokee/backend/public/api/admin/reviews?page=1&per_page=20&san_pham_id={{reviewProductId}}&so_sao={{reviewStarFilter}}&trang_thai_hien_thi={{reviewVisibilityFilter}}

@@ -49,7 +49,7 @@ final class TimedOtpSmtp extends SMTP
     }
 }
 
-final class EmailOtpSender implements OtpSenderInterface
+final class EmailOtpSender implements OtpSenderInterface, OrderNotificationSenderInterface
 {
     private array $lastTimings = [];
 
@@ -76,6 +76,23 @@ final class EmailOtpSender implements OtpSenderInterface
         );
     }
 
+    public function sendOrderNotification(
+        string $email,
+        string $subject,
+        string $htmlBody,
+        string $textBody
+    ): void {
+        $this->sendMessage(
+            [$email],
+            $subject,
+            $htmlBody,
+            $textBody,
+            'ORDER_STATUS',
+            1,
+            false
+        );
+    }
+
     public function sendTest(string $email): void
     {
         $this->sendMessage(
@@ -99,7 +116,8 @@ final class EmailOtpSender implements OtpSenderInterface
         string $body,
         string $altBody,
         string $purpose,
-        int $recipientCount
+        int $recipientCount,
+        bool $logOtpTiming = true
     ): void
     {
         $smtp = $this->config['smtp'];
@@ -166,16 +184,18 @@ final class EmailOtpSender implements OtpSenderInterface
                 'send_ms' => round(max(0, $totalMs - $smtpTimings['connect_ms'] - $smtpTimings['auth_ms']), 2),
                 'total_ms' => round($totalMs, 2),
             ];
-            \Logger::write(
-                'otp_performance.log',
-                'event=otp_smtp_timing purpose=' . preg_replace('/[^A-Z_]/', '', $purpose)
-                    . ' recipients=' . max(1, $recipientCount)
-                    . ' connect_ms=' . $this->lastTimings['connect_ms']
-                    . ' auth_ms=' . $this->lastTimings['auth_ms']
-                    . ' send_ms=' . $this->lastTimings['send_ms']
-                    . ' total_ms=' . $this->lastTimings['total_ms']
-                    . ' result=' . ($sendFailed ? 'failed' : 'sent')
-            );
+            if ($logOtpTiming) {
+                \Logger::write(
+                    'otp_performance.log',
+                    'event=otp_smtp_timing purpose=' . preg_replace('/[^A-Z_]/', '', $purpose)
+                        . ' recipients=' . max(1, $recipientCount)
+                        . ' connect_ms=' . $this->lastTimings['connect_ms']
+                        . ' auth_ms=' . $this->lastTimings['auth_ms']
+                        . ' send_ms=' . $this->lastTimings['send_ms']
+                        . ' total_ms=' . $this->lastTimings['total_ms']
+                        . ' result=' . ($sendFailed ? 'failed' : 'sent')
+                );
+            }
         }
     }
 }

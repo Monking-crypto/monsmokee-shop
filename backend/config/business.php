@@ -48,6 +48,13 @@ return [
     'max_per_window' => 5,
     'rate_window_seconds' => 600,
   ],
+  'order_notifications' => [
+    'customer_cancelled' => true,
+    'store_cancelled' => true,
+    'automatic_cancelled' => true,
+    'confirmed' => true,
+    'completed' => false,
+  ],
   'reviews' => [
     'max_create_per_window' => 5,
     'rate_window_seconds' => 900,

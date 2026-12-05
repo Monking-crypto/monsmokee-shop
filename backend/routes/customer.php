@@ -74,7 +74,8 @@ $orderController = new App\Controllers\Customer\OrderController(
     new DateTimeZone($appConfig['timezone'])
 );
 $customerOrderController = new App\Controllers\Customer\CustomerOrderController(
-    new App\Services\CustomerOrderService($database, $businessConfig)
+    new App\Services\CustomerOrderService($database, $businessConfig),
+    new App\Services\OrderNotificationService($database, $otpSender, $businessConfig)
 );
 $reviewService = new App\Services\ReviewService(
     $database,

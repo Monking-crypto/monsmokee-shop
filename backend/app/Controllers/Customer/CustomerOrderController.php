@@ -5,6 +5,7 @@ namespace App\Controllers\Customer;
 
 use App\Services\CustomerOrderException;
 use App\Services\CustomerOrderService;
+use App\Services\OrderNotificationService;
 use Logger;
 use Request;
 use Response;
@@ -13,8 +14,10 @@ use Throwable;
 
 final class CustomerOrderController
 {
-    public function __construct(private CustomerOrderService $service)
-    {
+    public function __construct(
+        private CustomerOrderService $service,
+        private ?OrderNotificationService $notifications = null
+    ) {
     }
 
     public function index(Request $request, array $params = []): void
@@ -39,11 +42,23 @@ final class CustomerOrderController
     public function cancel(Request $request, array $params = []): void
     {
         $this->respond(
-            fn(): array => $this->service->cancel(
-                (int) Session::get('user_id'),
-                $this->orderId($params['id'] ?? null),
-                $request->input('ly_do')
-            ),
+            function () use ($request, $params): array {
+                $orderId = $this->orderId($params['id'] ?? null);
+                $result = $this->service->cancel(
+                    (int) Session::get('user_id'),
+                    $orderId,
+                    $request->input('ly_do')
+                );
+                if ($this->notifications !== null) {
+                    Response::afterResponse(
+                        fn(): mixed => $this->notifications->notify(
+                            $orderId,
+                            OrderNotificationService::CUSTOMER_CANCELLED
+                        )
+                    );
+                }
+                return $result;
+            },
             'Đã hủy đơn hàng'
         );
     }

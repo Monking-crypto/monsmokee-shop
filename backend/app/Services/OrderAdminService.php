@@ -5,6 +5,7 @@ namespace App\Services;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Logger;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -529,7 +530,7 @@ final class OrderAdminService
         }
     }
 
-    public function autoCancelOverdue(bool $dryRun = false): int
+    public function autoCancelOverdue(bool $dryRun = false, ?callable $onCancelled = null): int
     {
         $hours = max(1, (int) ($this->business['click_collect']['auto_cancel_hours'] ?? 48));
         $deadline = (new DateTimeImmutable('now', $this->timezone))
@@ -555,6 +556,13 @@ final class OrderAdminService
             try {
                 $this->cancel($id, 'Tự động hủy do quá hạn nhận hàng', null, true);
                 $cancelled++;
+                if ($onCancelled !== null) {
+                    try {
+                        $onCancelled($id);
+                    } catch (Throwable $error) {
+                        Logger::error('Automatic order notification callback failed: ' . $error::class);
+                    }
+                }
             } catch (OrderAdminException $error) {
                 if ($error->httpStatus !== 409 && $error->httpStatus !== 404) {
                     throw $error;

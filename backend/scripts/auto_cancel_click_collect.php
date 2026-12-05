@@ -29,10 +29,23 @@ if (array_diff($arguments, ['--dry-run']) !== [] || count($arguments) > 1) {
 try {
     $databaseConfig = require $backendRoot . '/config/database.php';
     $businessConfig = require $backendRoot . '/config/business.php';
+    $mailConfig = require $backendRoot . '/config/mail.php';
     $pdo = Database::connection($databaseConfig);
     $service = new App\Services\OrderAdminService($pdo, $businessConfig);
+    $sender = match ($mailConfig['driver']) {
+        'log' => new App\Services\Mail\LogOtpSender(),
+        'smtp' => new App\Services\Mail\EmailOtpSender($mailConfig),
+        default => throw new RuntimeException('MAIL_DRIVER phải là log hoặc smtp.'),
+    };
+    $notifications = new App\Services\OrderNotificationService($pdo, $sender, $businessConfig);
     $dryRun = in_array('--dry-run', $arguments, true);
-    $count = $service->autoCancelOverdue($dryRun);
+    $count = $service->autoCancelOverdue(
+        $dryRun,
+        static fn(int $orderId) => $notifications->notify(
+            $orderId,
+            App\Services\OrderNotificationService::AUTOMATIC_CANCELLED
+        )
+    );
     fwrite(STDOUT, ($dryRun ? 'Đơn đủ điều kiện hủy: ' : 'Đã hủy đơn: ') . $count . PHP_EOL);
 } catch (Throwable $error) {
     Logger::error('Automatic Click & Collect cancellation failed: ' . $error::class);
