@@ -1,7 +1,8 @@
-import { api, ApiError } from '../core/api.js';
+import { api, ApiError, serverNow } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatDate, formatVnd, normalizeKeyword } from '../core/format.js';
-import { displayDateFromIso, formatDateInput, isoDateFromDisplay } from '../core/date-input.js';
+import { formatDate, formatDateTime, formatVnd, normalizeKeyword, toApiDate } from '../core/format.js';
+import { labelOf, STOCK_REFERENCE_LABELS, STOCK_TRANSACTION_LABELS } from '../core/constants.js';
+import { mountDateField } from '../components/date-field.js';
 
 const root = qs('#admin-page-content');
 const page = document.body.dataset.page;
@@ -12,8 +13,13 @@ function productName(product) {
 }
 
 function todayValue() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return toApiDate(serverNow());
+}
+
+function nextDate(value) {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }
 
 function validIsoDate(value) {
@@ -50,7 +56,6 @@ async function loadProducts() {
 
 function renderStockIn(products) {
   const today = todayValue();
-  const todayDisplay = displayDateFromIso(today);
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Kho <span>/</span> Nhập hàng</div>
     <section class="admin-panel admin-stock-in">
       <div class="admin-panel__head"><div><h2>Tạo phiếu nhập hàng</h2><p class="admin-muted">Phiếu nhập sẽ cập nhật tồn kho và lưu thông tin lô hàng.</p></div></div>
@@ -62,9 +67,9 @@ function renderStockIn(products) {
         <label class="admin-field admin-stock-in__half">Số lượng nhập<input name="so_luong" type="number" min="1" step="1" value="1" required><small data-error="so_luong"></small></label>
         <label class="admin-field admin-stock-in__half">Giá nhập / đơn vị<div class="admin-money-input"><input name="gia_nhap" type="text" inputmode="numeric" autocomplete="off" placeholder="0" required><span aria-hidden="true">đ</span></div><small data-error="gia_nhap"></small></label>
         <div class="admin-stock-in__date-row">
-          <label class="admin-field">Ngày nhập<div class="admin-date-input"><input name="ngay_nhap" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" maxlength="10" value="${todayDisplay}" required><span class="admin-date-input__icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span><input class="admin-date-input__picker" type="date" data-date-picker="ngay_nhap" max="${today}" aria-label="Chọn ngày nhập" tabindex="-1"></div><small data-error="ngay_nhap"></small></label>
-          <label class="admin-field">Ngày sản xuất<div class="admin-date-input"><input name="ngay_san_xuat" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" maxlength="10" required><span class="admin-date-input__icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span><input class="admin-date-input__picker" type="date" data-date-picker="ngay_san_xuat" max="${today}" aria-label="Chọn ngày sản xuất" tabindex="-1"></div><small data-error="ngay_san_xuat"></small></label>
-          <label class="admin-field">Ngày hết hạn<div class="admin-date-input"><input name="han_su_dung" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" maxlength="10" required><span class="admin-date-input__icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span><input class="admin-date-input__picker" type="date" min="${today}" data-date-picker="han_su_dung" aria-label="Chọn ngày hết hạn" tabindex="-1"></div><small data-error="han_su_dung"></small></label>
+          <label class="admin-field">Ngày nhập<div id="stock-date-ngay_nhap"></div><small data-error="ngay_nhap"></small></label>
+          <label class="admin-field">Ngày sản xuất<div id="stock-date-ngay_san_xuat"></div><small data-error="ngay_san_xuat"></small></label>
+          <label class="admin-field">Ngày hết hạn<div id="stock-date-han_su_dung"></div><small data-error="han_su_dung"></small></label>
         </div>
         <label class="admin-field admin-field--wide">Ghi chú<textarea name="ghi_chu" rows="3" maxlength="255"></textarea></label>
         <div class="admin-form-actions admin-field--wide"><button id="stock-in-submit" class="ms-btn ms-btn--green" type="submit">Xác nhận nhập kho</button></div>
@@ -75,31 +80,31 @@ function renderStockIn(products) {
       <tbody>${products.slice(0, 20).map((product) => `<tr><td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.category_name || '—')}</td>
         <td>${Number(product.so_luong_ton) || 0}</td><td><span class="admin-status ${Number(product.so_luong_ton) <= 10 ? 'is-hidden' : ''}">${Number(product.so_luong_ton) <= 10 ? 'Sắp hết' : 'Đủ hàng'}</span></td></tr>`).join('')}</tbody></table></div></section>`;
   const form = qs('#stock-in-form');
-  ['ngay_nhap', 'ngay_san_xuat', 'han_su_dung'].forEach((name) => {
-    const input = form.elements[name];
-    const picker = form.querySelector(`[data-date-picker="${name}"]`);
-    input.addEventListener('input', (event) => {
-      formatDateInput(event);
-      picker.value = isoDateFromDisplay(input.value);
-      if (name === 'ngay_nhap') {
-        const receiptDate = isoDateFromDisplay(input.value);
-        form.querySelector('[data-date-picker="ngay_san_xuat"]').max = receiptDate && receiptDate < today ? receiptDate : today;
-      }
-    });
-    picker.addEventListener('change', () => {
-      input.value = displayDateFromIso(picker.value);
-      if (name === 'ngay_nhap') {
-        form.querySelector('[data-date-picker="ngay_san_xuat"]').max = picker.value && picker.value < today ? picker.value : today;
-      }
-    });
+  const receiptDate = mountDateField(qs('#stock-date-ngay_nhap'), {
+    name: 'ngay_nhap', label: 'Ngày nhập', value: today, required: true, max: today,
   });
+  const manufactureDate = mountDateField(qs('#stock-date-ngay_san_xuat'), {
+    name: 'ngay_san_xuat', label: 'Ngày sản xuất', required: true, max: today,
+  });
+  const expiryDate = mountDateField(qs('#stock-date-han_su_dung'), {
+    name: 'han_su_dung', label: 'Ngày hết hạn', required: true, min: nextDate(today),
+  });
+  const updateDateBounds = () => {
+    const receipt = receiptDate.value;
+    const manufacture = manufactureDate.value;
+    manufactureDate.setBounds({ max: receipt && receipt < today ? receipt : today });
+    const latestLowerBound = [today, receipt, manufacture].filter(Boolean).sort().pop() || today;
+    expiryDate.setBounds({ min: nextDate(latestLowerBound) });
+  };
+  receiptDate.addEventListener('change', updateDateBounds);
+  manufactureDate.addEventListener('change', updateDateBounds);
   form.elements.gia_nhap.addEventListener('input', formatMoneyInput);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(form);
-    const receiptDate = isoDateFromDisplay(String(data.get('ngay_nhap') || ''));
-    const expiryDate = isoDateFromDisplay(String(data.get('han_su_dung') || ''));
-    const manufactureDate = isoDateFromDisplay(String(data.get('ngay_san_xuat') || ''));
+    const receiptValue = String(data.get('ngay_nhap') || '');
+    const expiryValue = String(data.get('han_su_dung') || '');
+    const manufactureValue = String(data.get('ngay_san_xuat') || '');
     const productId = Number(data.get('san_pham_id'));
     const quantity = Number(data.get('so_luong'));
     const rawCost = String(data.get('gia_nhap') || '').replace(/\D/g, '');
@@ -108,11 +113,11 @@ function renderStockIn(products) {
     form.querySelectorAll('[data-error]').forEach((element) => { element.textContent = ''; });
     const showFieldError = (name, message) => {
       form.querySelector(`[data-error="${name}"]`).textContent = message;
-      form.elements[name].focus();
+      (form.querySelector(`#stock-date-${name}`) || form.elements[name])?.focus();
       toast(message, 'error');
     };
-    if (!receiptDate || receiptDate > today) {
-      showFieldError('ngay_nhap', receiptDate
+    if (!receiptValue || receiptValue > today) {
+      showFieldError('ngay_nhap', receiptValue
         ? 'Ngày nhập không được sau hôm nay.'
         : 'Nhập ngày hợp lệ theo dd/mm/yyyy.');
       return;
@@ -129,27 +134,27 @@ function renderStockIn(products) {
       showFieldError('gia_nhap', 'Giá nhập phải là số nguyên không âm hợp lệ.');
       return;
     }
-    if (!validIsoDate(manufactureDate)) {
+    if (!validIsoDate(manufactureValue)) {
       showFieldError('ngay_san_xuat', 'Vui lòng chọn ngày sản xuất hợp lệ.');
       return;
     }
-    if (manufactureDate > today) {
+    if (manufactureValue > today) {
       showFieldError('ngay_san_xuat', 'Ngày sản xuất không được ở tương lai.');
       return;
     }
-    if (manufactureDate > receiptDate) {
+    if (manufactureValue > receiptValue) {
       showFieldError('ngay_san_xuat', 'Ngày sản xuất không được sau ngày nhập.');
       return;
     }
-    if (!expiryDate) {
+    if (!validIsoDate(expiryValue)) {
       showFieldError('han_su_dung', 'Nhập ngày hợp lệ theo dd/mm/yyyy.');
       return;
     }
-    if (expiryDate <= manufactureDate) {
+    if (expiryValue <= manufactureValue) {
       showFieldError('han_su_dung', 'Hạn sử dụng phải sau ngày sản xuất.');
       return;
     }
-    if (expiryDate <= today || expiryDate <= receiptDate) {
+    if (expiryValue <= today || expiryValue <= receiptValue) {
       showFieldError('han_su_dung', 'Hạn sử dụng phải sau ngày nhập và chưa hết hạn.');
       return;
     }
@@ -161,8 +166,8 @@ function renderStockIn(products) {
       san_pham_id: productId,
       so_luong: quantity,
       gia_nhap: cost,
-      ngay_san_xuat: manufactureDate,
-      han_su_dung: expiryDate,
+      ngay_san_xuat: manufactureValue,
+      han_su_dung: expiryValue,
       so_lo: lotNumber,
     };
     const button = qs('#stock-in-submit');
@@ -170,7 +175,7 @@ function renderStockIn(products) {
     form.querySelectorAll('[data-error]').forEach((element) => { element.textContent = ''; });
     try {
       await api.post('/admin/stock-receipts', {
-        ngay_nhap: receiptDate,
+        ngay_nhap: receiptValue,
         nha_cung_cap: String(data.get('nha_cung_cap') || '').trim() || null,
         ghi_chu: String(data.get('ghi_chu') || '').trim() || null,
         chi_tiet: [line],
@@ -197,22 +202,29 @@ async function renderHistory() {
   const data = await api.get(`/admin/stock-history?page=1&per_page=${PAGE_SIZE}`);
   if (!Array.isArray(data.history)) throw new Error('Dữ liệu lịch sử kho không hợp lệ.');
   const events = data.history;
-  const labels = {
-    NHAP_KHO: 'Nhập hàng',
-    XUAT_BAN: 'Xuất bán',
-    DIEU_CHINH: 'Điều chỉnh',
-    HUY_PHIEU_NHAP: 'Hủy phiếu nhập',
+  const transactionLabel = (event) => event.loai_giao_dich === 'HUY_DON'
+    && event.tham_chieu_loai === 'PHIEU_NHAP'
+    ? 'Hủy phiếu nhập'
+    : labelOf(STOCK_TRANSACTION_LABELS, event.loai_giao_dich);
+  const referenceLabel = (event) => {
+    if (event.tham_chieu_id === null || event.tham_chieu_id === undefined) return '—';
+    const typeLabel = event.tham_chieu_loai
+      ? labelOf(STOCK_REFERENCE_LABELS, event.tham_chieu_loai)
+      : '';
+    return typeLabel
+      ? `${typeLabel} #${event.tham_chieu_id}`
+      : `#${event.tham_chieu_id}`;
   };
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Kho <span>/</span> Lịch sử kho</div>
     <form id="stock-history-filter" class="admin-toolbar admin-stock-filters">
-      <div class="admin-filters"><select name="type" aria-label="Loại giao dịch"><option value="">Tất cả giao dịch</option>${Object.entries(labels).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>
+      <div class="admin-filters"><select name="type" aria-label="Loại giao dịch"><option value="">Tất cả giao dịch</option>${Object.keys(STOCK_TRANSACTION_LABELS).map((key) => `<option value="${key}">${labelOf(STOCK_TRANSACTION_LABELS, key)}</option>`).join('')}</select>
         <input name="query" type="search" aria-label="Tìm sản phẩm" placeholder="Tìm sản phẩm"></div><button class="admin-button" type="submit">Lọc</button>
     </form>
     ${events.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã phiếu</th><th>Loại giao dịch</th><th>Sản phẩm</th><th>Thay đổi</th><th>Tồn sau giao dịch</th><th>Thời gian</th></tr></thead>
       <tbody id="stock-history-rows">${events.map((event) => `<tr data-stock-event data-type="${escapeHtml(event.loai_giao_dich)}" data-name="${escapeHtml(normalizeKeyword(event.ten_san_pham))}">
-        <td>${escapeHtml(event.tham_chieu_id ? String(event.tham_chieu_id) : '—')}</td><td>${labels[event.loai_giao_dich] || escapeHtml(event.loai_giao_dich)}</td>
+        <td>${escapeHtml(referenceLabel(event))}</td><td>${escapeHtml(transactionLabel(event))}</td>
         <td>${escapeHtml(event.ten_san_pham)}</td><td>${Number(event.so_luong_thay_doi) > 0 ? '+' : ''}${Number(event.so_luong_thay_doi) || 0}</td>
-        <td>${Number(event.ton_sau_giao_dich) || 0}</td><td>${formatDate(event.ngay_tao, true)}</td></tr>`).join('')}</tbody></table></div>`
+        <td>${Number(event.ton_sau_giao_dich) || 0}</td><td>${formatDateTime(event.ngay_tao)}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="ms-state"><strong>Chưa có biến động kho</strong>Lịch sử sẽ xuất hiện khi có giao dịch nhập hoặc xuất.</div>'}
     <div class="admin-pagination"><span>${Number(data.pagination?.total) || events.length} giao dịch</span></div>`;
   qs('#stock-history-filter').addEventListener('submit', (event) => {

@@ -1,13 +1,11 @@
 // orders.js - danh sách đơn hàng và lọc theo trạng thái
 import { api } from '../core/api.js';
 import { escapeHtml, qs } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS } from '../core/constants.js';
 
 const root = qs('#admin-page-content');
-const statuses = [
-  ['', 'Tất cả'], ['CHO_XU_LY', 'Chờ xử lý'], ['DANG_GIAO', 'Đang giao'],
-  ['CHO_LAY_HANG', 'Chờ lấy hàng'], ['THANH_CONG', 'Thành công'], ['DA_HUY', 'Đã hủy'],
-];
+const statuses = ['', 'CHO_XU_LY', 'DANG_GIAO', 'CHO_LAY_HANG', 'THANH_CONG', 'DA_HUY'];
 let status = '';
 let query = '';
 let page = 1;
@@ -16,7 +14,7 @@ let data = { orders: [], pagination: { total: 0, total_pages: 1 } };
 const pageSize = 20;
 
 function statusName(key) {
-  return statuses.find(([value]) => value === String(key || '').toUpperCase())?.[1] || key;
+  return labelOf(ORDER_STATUS_LABELS, key);
 }
 
 function render() {
@@ -26,14 +24,16 @@ function render() {
   const rows = orders.map((order) => `<tr>
     <td><a href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">${escapeHtml(order.ma_don)}</a></td>
     <td>${escapeHtml(order.ten_khach_hang || '')}<small class="admin-table-sub">${escapeHtml(order.sdt_khach_hang || '')}</small></td>
-    <td>${order.hinh_thuc_nhan === 'CLICK_COLLECT' ? 'Nhận tại cửa hàng' : 'Giao hàng'}</td>
+    <td>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</td>
     <td>${formatVnd(order.tong_thanh_toan)}</td>
     <td><span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(statusName(order.trang_thai))}</span></td>
-    <td>${formatDate(order.ngay_tao, true)}</td>
+    <td>${formatDateTime(order.ngay_tao)}</td>
   </tr>`).join('');
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Đơn hàng</div>
-    <nav class="admin-tabs" aria-label="Lọc đơn theo trạng thái">${statuses.map(([key, label]) =>
-      `<button type="button" class="${status === key ? 'is-active' : ''}" data-status="${key}" aria-pressed="${status === key}">${label}${key === status ? ` (${total})` : ''}</button>`).join('')}</nav>
+    <nav class="admin-tabs" aria-label="Lọc đơn theo trạng thái">${statuses.map((key) => {
+      const label = key ? statusName(key) : 'Tất cả';
+      return `<button type="button" class="${status === key ? 'is-active' : ''}" data-status="${key}" aria-pressed="${status === key}">${label}${key === status ? ` (${total})` : ''}</button>`;
+    }).join('')}</nav>
     <form id="order-search" class="admin-toolbar"><div class="admin-filters">
       <input id="order-query" type="search" value="${escapeHtml(query)}" placeholder="Tìm mã đơn hoặc khách hàng" aria-label="Tìm mã đơn hoặc khách hàng">
       <select id="order-method" aria-label="Hình thức nhận"><option value="">Mọi hình thức nhận</option><option value="GIAO_HANG">Giao hàng</option><option value="CLICK_COLLECT">Nhận tại cửa hàng</option></select>

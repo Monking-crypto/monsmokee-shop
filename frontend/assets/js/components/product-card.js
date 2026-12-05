@@ -3,6 +3,7 @@ import { ApiError } from '../core/api.js';
 import { addCartItem } from '../core/cart.js';
 import { escapeHtml, toast } from '../core/ui.js';
 import { formatVnd, formatDate } from '../core/format.js';
+import { labelOf, PROMOTION_TYPE_LABELS } from '../core/constants.js';
 import { daysUntilExpiry, imageUrl } from '../core/catalog.js';
 import { getStockLimit, getStockQuantity, isOutOfStock } from '../core/stock.js';
 import { confirmDialog } from './confirm-dialog.js';
@@ -37,9 +38,9 @@ export function productCard(product, options = {}) {
   const price = item.gia_hieu_luc;
   const expiryDays = Number(item.near_expiry_days) || daysUntilExpiry(item.hsd);
   const promotionFlag = item.nhan_khuyen_mai === 'THU_SAU'
-    ? '<span class="pc__flag pc__flag--friday">Siêu sale Thứ 6</span>'
+    ? `<span class="pc__flag pc__flag--friday">${escapeHtml(labelOf(PROMOTION_TYPE_LABELS, item.nhan_khuyen_mai))}</span>`
     : item.nhan_khuyen_mai === 'CAN_HAN'
-      ? '<span class="pc__flag pc__flag--expiry">Cận hạn</span>'
+      ? `<span class="pc__flag pc__flag--expiry">${escapeHtml(labelOf(PROMOTION_TYPE_LABELS, item.nhan_khuyen_mai))}</span>`
       : sale ? `<span class="pc__flag">-${Number(item.phan_tram_giam)}%</span>` : '';
   const flag = item.sap_dien_ra
     ? '<span class="pc__flag pc__flag--soon">Sắp diễn ra</span>'

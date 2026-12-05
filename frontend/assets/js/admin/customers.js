@@ -1,6 +1,7 @@
 import { api } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 
 const root = qs('#admin-page-content');
@@ -24,7 +25,7 @@ function renderDetail(data) {
       <dt>Mã khách hàng</dt><dd>${escapeHtml(customer.ma_khach_hang)}</dd>
       <dt>Số điện thoại</dt><dd>${escapeHtml(customer.so_dien_thoai)}</dd>
       <dt>Email</dt><dd>${escapeHtml(customer.email)}</dd>
-      <dt>Ngày tạo</dt><dd>${formatDate(customer.ngay_tao, true)}</dd>
+      <dt>Ngày tạo</dt><dd>${formatDateTime(customer.ngay_tao)}</dd>
       <dt>Trạng thái</dt><dd>${active ? 'Đang hoạt động' : 'Đã khóa'}</dd>
       ${customer.ly_do_khoa ? `<dt>Lý do khóa</dt><dd>${escapeHtml(customer.ly_do_khoa)}</dd>` : ''}
       <dt>Tổng đơn</dt><dd>${Number(statistics.tong_don) || 0}</dd>
@@ -34,7 +35,7 @@ function renderDetail(data) {
     </dl>
     <h3>Đơn hàng gần đây</h3>
     ${recentOrders.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã đơn</th><th>Ngày tạo</th><th>Trạng thái</th><th>Tổng</th></tr></thead><tbody>
-      ${recentOrders.map((order) => `<tr><td>${escapeHtml(order.ma_don)}</td><td>${formatDate(order.ngay_tao, true)}</td><td>${escapeHtml(order.trang_thai)}</td><td>${formatVnd(order.tong_thanh_toan)}</td></tr>`).join('')}
+      ${recentOrders.map((order) => `<tr><td>${escapeHtml(order.ma_don)}</td><td>${formatDateTime(order.ngay_tao)}</td><td>${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</td><td>${formatVnd(order.tong_thanh_toan)}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="admin-empty">Khách hàng chưa có đơn hàng.</p>'}
   </section>`;
 }
@@ -44,7 +45,7 @@ function render() {
     const active = Number(customer.trang_thai) === 1;
     return `<tr><td><strong>${escapeHtml(customer.ho_ten)}</strong><small class="admin-table-sub">${escapeHtml(customer.ma_khach_hang)}</small></td>
       <td>${escapeHtml(customer.so_dien_thoai)}</td><td>${escapeHtml(customer.email)}</td><td>${Number(customer.so_don) || 0}</td>
-      <td>${formatVnd(customer.tong_chi)}</td><td>${customer.last_order ? formatDate(customer.last_order, true) : '—'}</td>
+      <td>${formatVnd(customer.tong_chi)}</td><td>${customer.last_order ? formatDateTime(customer.last_order) : '—'}</td>
       <td><span class="admin-status">${active ? 'Đang hoạt động' : 'Đã khóa'}</span></td>
       <td class="admin-table-actions"><button class="admin-button" type="button" data-profile="${customer.id}">Hồ sơ</button>
         <button class="admin-button ${active ? 'admin-button--danger' : ''}" type="button" data-lock="${customer.id}" data-active="${active}">${active ? 'Khóa' : 'Mở khóa'}</button></td></tr>`;

@@ -1,63 +1,151 @@
 // format.js - định dạng tiền, ngày, bỏ dấu tiếng Việt
 const vnd = new Intl.NumberFormat('vi-VN');
+const HCMC_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+const DATETIME_PARTS_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: HCMC_TIME_ZONE,
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 export const formatVnd = (n) => {
   const value = Number(n);
   return `${vnd.format(Number.isSafeInteger(value) ? value : 0)}đ`;
 };
 
-function parseDate(value) {
-  if (value instanceof Date) return value;
-  const raw = String(value ?? '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return new Date(`${raw}T00:00:00+07:00`);
-  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(raw)) {
-    return new Date(`${raw.replace(' ', 'T')}+07:00`);
+function isValidDateParts(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() + 1 === month
+    && date.getUTCDate() === day;
+}
+
+export function parseDateVN(value) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const [, dayText, monthText, yearText] = match;
+  const y = Number(yearText);
+  const m = Number(monthText);
+  const d = Number(dayText);
+  return isValidDateParts(y, m, d) ? { y, m, d } : null;
+}
+
+function parseIsoDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const [, yearText, monthText, dayText] = match;
+  const y = Number(yearText);
+  const m = Number(monthText);
+  const d = Number(dayText);
+  return isValidDateParts(y, m, d) ? { y, m, d } : null;
+}
+
+function datePartsFromDate(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
+  const parts = DATETIME_PARTS_FORMATTER.formatToParts(date);
+  const result = Object.fromEntries(parts
+    .filter((part) => part.type !== 'literal')
+    .map((part) => [part.type, part.value]));
+  return { y: Number(result.year), m: Number(result.month), d: Number(result.day),
+    hour: Number(result.hour), minute: Number(result.minute) };
+}
+
+function formatApiDate(parts) {
+  return `${String(parts.y).padStart(4, '0')}-${String(parts.m).padStart(2, '0')}-${String(parts.d).padStart(2, '0')}`;
+}
+
+function localDateTimeParts(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  if (!match) return null;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText = '00'] = match;
+  const parts = { y: Number(yearText), m: Number(monthText), d: Number(dayText),
+    hour: Number(hourText), minute: Number(minuteText), second: Number(secondText) };
+  if (!isValidDateParts(parts.y, parts.m, parts.d)
+    || parts.hour > 23 || parts.minute > 59 || parts.second > 59) return null;
+  return parts;
+}
+
+function hasTime(value) {
+  if (value instanceof Date) return !Number.isNaN(value.getTime());
+  return /(?:T|\s)\d{2}:\d{2}/.test(String(value ?? '').trim());
+}
+
+export function toApiDate(value) {
+  if (value instanceof Date) {
+    const parts = datePartsFromDate(value);
+    return parts ? formatApiDate(parts) : '';
   }
-  return new Date(raw);
+  const raw = String(value ?? '').trim();
+  const vnParts = parseDateVN(raw);
+  if (vnParts) return formatApiDate(vnParts);
+  if (raw.includes('/')) return '';
+  const isoParts = parseIsoDate(raw);
+  if (isoParts) return formatApiDate(isoParts);
+  const localParts = localDateTimeParts(raw);
+  if (localParts) return formatApiDate(localParts);
+  const parsed = new Date(raw);
+  const parts = datePartsFromDate(parsed);
+  return parts ? formatApiDate(parts) : '';
+}
+
+export function toApiDateTime(value) {
+  if (!hasTime(value)) return '';
+  if (value instanceof Date) {
+    const parts = datePartsFromDate(value);
+    return parts ? `${formatApiDate(parts)}T${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}` : '';
+  }
+  const raw = String(value ?? '').trim();
+  const vnMatch = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(raw);
+  if (vnMatch) {
+    const [, day, month, year, hour, minute] = vnMatch;
+    const dateParts = parseDateVN(`${day}/${month}/${year}`);
+    if (!dateParts || Number(hour) > 23 || Number(minute) > 59) return '';
+    return `${formatApiDate(dateParts)}T${hour}:${minute}`;
+  }
+  if (raw.includes('/')) return '';
+  const localParts = localDateTimeParts(raw);
+  if (localParts) {
+    return `${formatApiDate(localParts)}T${String(localParts.hour).padStart(2, '0')}:${String(localParts.minute).padStart(2, '0')}`;
+  }
+  const parsed = new Date(raw);
+  const parts = datePartsFromDate(parsed);
+  return parts ? `${formatApiDate(parts)}T${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}` : '';
+}
+
+export function fromApiDate(value) {
+  const apiDate = toApiDate(value);
+  const parts = parseIsoDate(apiDate);
+  return parts
+    ? `${String(parts.d).padStart(2, '0')}/${String(parts.m).padStart(2, '0')}/${String(parts.y).padStart(4, '0')}`
+    : '';
+}
+
+export function fromApiDateTime(value) {
+  const apiDateTime = toApiDateTime(value);
+  return apiDateTime ? `${fromApiDate(apiDateTime)} ${apiDateTime.slice(11, 16)}` : '';
 }
 
 export function formatDate(value, withTime = false) {
-  const d = parseDate(value);
-  if (Number.isNaN(d.getTime())) return '';
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
-  }).format(d).replace(',', '');
+  if (withTime) return formatDateTime(value);
+  return fromApiDate(value);
 }
-export function formatPromotionDate(value) {
-  if (value === null || value === undefined || value === '') return '';
-  const raw = value instanceof Date ? value.toISOString() : String(value).trim();
-  const localMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2})?)?$/.exec(raw);
-  if (localMatch) {
-    const [, year, month, day, hour, minute] = localMatch;
-    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-    if (date.getUTCFullYear() !== Number(year)
-      || date.getUTCMonth() + 1 !== Number(month)
-      || date.getUTCDate() !== Number(day)
-      || (hour !== undefined && (Number(hour) > 23 || Number(minute) > 59))) return '';
-    const formattedDate = `${day}/${month}/${year}`;
-    return hour === undefined ? formattedDate : `${formattedDate} ${hour}:${minute}`;
-  }
 
-  const date = new Date(raw);
-  if (Number.isNaN(date.getTime())) return '';
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Ho_Chi_Minh',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date).filter((part) => part.type !== 'literal')
-    .map((part) => [part.type, part.value]));
-  const formattedDate = `${parts.day}/${parts.month}/${parts.year}`;
-  return /[T ]\d{2}:\d{2}/.test(raw)
-    ? `${formattedDate} ${parts.hour}:${parts.minute}`
-    : formattedDate;
+export function formatTime(value) {
+  const dateTime = toApiDateTime(value);
+  return dateTime ? dateTime.slice(11, 16) : '';
 }
+
+export function formatDateTime(value) {
+  return fromApiDateTime(value);
+}
+
+export function formatPromotionDate(value) {
+  return hasTime(value) ? formatDateTime(value) : formatDate(value);
+}
+
 export function removeAccents(s) {
   return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 }

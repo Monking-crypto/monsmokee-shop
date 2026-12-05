@@ -144,6 +144,8 @@ export function toStoreInfoView(raw) {
     name: String(store.ten_cua_hang ?? store.name ?? ''),
     address: String(store.dia_chi ?? store.address ?? ''),
     hotline: store.hotline ?? store.phone ?? null,
+    openTime: String(store.gio_mo_cua ?? store.open_time ?? ''),
+    closeTime: String(store.gio_dong_cua ?? store.close_time ?? ''),
     hours: [store.gio_mo_cua ?? store.open_time, store.gio_dong_cua ?? store.close_time]
       .filter(Boolean)
       .join(' – '),

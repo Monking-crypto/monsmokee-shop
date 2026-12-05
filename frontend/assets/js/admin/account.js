@@ -1,6 +1,7 @@
 // account.js - hiển thị thông tin Admin từ phiên hiện tại
 import { api, ApiError } from '../core/api.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
+import { labelOf, USER_ROLE_LABELS } from '../core/constants.js';
 
 const root = qs('#admin-page-content');
 
@@ -134,7 +135,7 @@ async function loadAccount() {
               <input id="account-phone" name="so_dien_thoai" value="${escapeHtml(user.so_dien_thoai || '')}" autocomplete="tel" inputmode="numeric" pattern="0[0-9]{9}" minlength="10" maxlength="10" title="Số điện thoại phải có 10 chữ số và bắt đầu bằng 0" required>
               <small></small>
             </label>
-            <div class="admin-field"><span>Vai trò</span><strong>${escapeHtml(user.vai_tro || '')}</strong></div>
+            <div class="admin-field"><span>Vai trò</span><strong>${escapeHtml(labelOf(USER_ROLE_LABELS, user.vai_tro))}</strong></div>
             <button id="account-profile-submit" class="ms-btn ms-btn--green" type="submit">Lưu thông tin</button>
           </form>
         </section>

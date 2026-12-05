@@ -1,11 +1,14 @@
-import { api, ApiError } from '../core/api.js';
+import { api, ApiError, serverNow } from '../core/api.js';
 import { getCart } from '../core/cart.js';
 import { escapeHtml, qs, setBusy } from '../core/ui.js';
-import { formatVnd } from '../core/format.js';
+import { formatVnd, toApiDate } from '../core/format.js';
 import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 import { isOutOfStock } from '../core/stock.js';
+import { mountDateTimeField } from '../components/datetime-field.js';
+import { getStoreInfo } from '../core/store-info.js';
+import { CONFIG } from '../core/config.js';
 
 const root = qs('#checkout-app');
 const form = qs('#checkout-form');
@@ -18,7 +21,15 @@ const submitButton = qs('#checkout-submit');
 const nameInput = qs('#checkout-name');
 const phoneInput = qs('#checkout-phone');
 const addressInput = qs('#checkout-address');
-const appointmentInput = qs('#checkout-appointment');
+const appointmentInput = mountDateTimeField(qs('#checkout-appointment'), {
+  name: 'lich_hen',
+  label: 'Ngày và giờ hẹn',
+  required: true,
+  openTime: '07:00',
+  closeTime: '21:30',
+  minDate: () => toApiDate(serverNow()),
+  minDateTime: () => serverNow(),
+});
 const noteInput = qs('#checkout-note');
 const fulfillmentInputs = [...form.querySelectorAll('[name="hinh_thuc_nhan"]')];
 
@@ -130,8 +141,9 @@ function validateOrder(payload) {
     if (!Number.isInteger(payload.khu_vuc_id) || payload.khu_vuc_id < 1) {
       showCheckoutError('Vui lòng chọn khu vực giao hàng trước khi đặt đơn.');
     }
-  } else if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(payload.lich_hen)) {
-    invalid(appointmentInput, 'Vui lòng chọn ngày và giờ nhận hàng.');
+  } else if (!appointmentInput.validate()
+    || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(payload.lich_hen)) {
+    if (!firstInvalid) firstInvalid = appointmentInput;
   }
 
   if (firstInvalid) {
@@ -353,6 +365,8 @@ form.addEventListener('change', (event) => {
   if (event.target.name === 'hinh_thuc_nhan') {
     clearCheckoutError();
     setFulfillment(event.target.value);
+  } else if (event.target === appointmentInput) {
+    fieldError(appointmentInput);
   }
 });
 
@@ -380,6 +394,17 @@ await Promise.all([
 ]);
 
 try {
+  const store = await getStoreInfo();
+  const fallbackHours = /^(\d{2}:\d{2}).*?(\d{2}:\d{2})$/.exec(CONFIG.STORE_INFO.hours || '');
+  const isValidStoreTime = (value) => /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value || '');
+  let openTime = store.openTime;
+  let closeTime = store.closeTime;
+  if (!isValidStoreTime(openTime) || !isValidStoreTime(closeTime)
+    || openTime.slice(0, 5) >= closeTime.slice(0, 5)) {
+    openTime = fallbackHours?.[1] || '07:00';
+    closeTime = fallbackHours?.[2] || '21:30';
+  }
+  appointmentInput.setOpeningHours(openTime, closeTime);
   const auth = await api.get('/auth/me');
   customer = auth?.user;
   if (String(customer?.vai_tro || '').toLowerCase() !== 'customer') {

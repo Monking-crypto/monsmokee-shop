@@ -1,23 +1,17 @@
 // order-detail.js - chi tiết và thao tác xử lý đơn hàng theo API Admin
 import { api, ApiError } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 
 const root = qs('#admin-page-content');
 const id = new URLSearchParams(location.search).get('id');
-const labels = {
-  CHO_XU_LY: 'Chờ xử lý',
-  DANG_GIAO: 'Đang giao',
-  CHO_LAY_HANG: 'Chờ lấy hàng',
-  THANH_CONG: 'Thành công',
-  DA_HUY: 'Đã hủy',
-};
 let order = null;
 let busy = false;
 
 function receiveMethodLabel(value) {
-  return value === 'CLICK_COLLECT' ? 'Nhận tại cửa hàng' : 'Giao hàng';
+  return labelOf(ORDER_RECEIVE_LABELS, value);
 }
 
 function addressLabel(address) {
@@ -34,8 +28,8 @@ function renderAllocations(line) {
   if (!allocations.length) return '<small class="admin-table-sub">Chưa xuất kho</small>';
   return `<ul class="admin-order-batches">${allocations.map((allocation) => `<li>
     Lô #${Number(allocation.lo_hang_id)} · ${Number(allocation.so_luong_tru)} sản phẩm
-    · NSX ${escapeHtml(allocation.ngay_san_xuat || '—')}
-    · HSD ${escapeHtml(allocation.han_su_dung || '—')}
+    · NSX ${formatDate(allocation.ngay_san_xuat) || '—'}
+    · HSD ${formatDate(allocation.han_su_dung) || '—'}
   </li>`).join('')}</ul>`;
 }
 
@@ -64,7 +58,7 @@ function render() {
   const cancellable = !['THANH_CONG', 'DA_HUY'].includes(order.trang_thai);
   root.innerHTML = `<div class="admin-breadcrumb"><a href="don-hang.html">Đơn hàng</a> <span>/</span> ${escapeHtml(order.ma_don)}</div>
     <div class="admin-detail-toolbar"><div><h2>${escapeHtml(order.ma_don)}</h2>
-      <span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labels[order.trang_thai] || order.trang_thai)}</span></div>
+      <span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></div>
       <a class="admin-button" href="don-hang.html">Quay lại danh sách</a></div>
     <div class="admin-order-grid">
       <section class="admin-panel"><h3>Thông tin đơn hàng</h3>
@@ -75,9 +69,9 @@ function render() {
           <dt>Số điện thoại nhận</dt><dd>${escapeHtml(recipient.so_dien_thoai || '')}</dd>
           <dt>Hình thức nhận</dt><dd>${receiveMethodLabel(order.hinh_thuc_nhan)}</dd>
           <dt>Địa chỉ / nơi nhận</dt><dd>${escapeHtml(addressLabel(order.dia_chi_nhan))}</dd>
-          <dt>Giờ hẹn lấy hàng</dt><dd>${order.gio_hen_lay ? formatDate(order.gio_hen_lay, true) : '—'}</dd>
-          <dt>Phương thức thanh toán</dt><dd>${escapeHtml(order.phuong_thuc_thanh_toan || '—')}</dd>
-          <dt>Ngày tạo</dt><dd>${formatDate(order.ngay_tao, true)}</dd>
+          <dt>Giờ hẹn lấy hàng</dt><dd>${order.gio_hen_lay ? formatDateTime(order.gio_hen_lay) : '—'}</dd>
+          <dt>Phương thức thanh toán</dt><dd>${escapeHtml(labelOf(PAYMENT_METHOD_LABELS, order.phuong_thuc_thanh_toan) || '—')}</dd>
+          <dt>Ngày tạo</dt><dd>${formatDateTime(order.ngay_tao)}</dd>
           <dt>Kho đã trừ</dt><dd>${order.da_tru_kho ? 'Đã trừ' : 'Chưa trừ'}</dd>
           ${order.ly_do_huy ? `<dt>Lý do hủy</dt><dd>${escapeHtml(order.ly_do_huy)}</dd>` : ''}
           ${order.ghi_chu ? `<dt>Ghi chú</dt><dd>${escapeHtml(order.ghi_chu)}</dd>` : ''}
@@ -97,8 +91,8 @@ function render() {
       </section>
       <section class="admin-panel"><h3>Lịch sử trạng thái</h3>
         ${history.length ? `<ol class="admin-order-history">${history.map((entry) => `<li>
-          <strong>${escapeHtml(labels[entry.trang_thai_moi] || entry.trang_thai_moi || 'Cập nhật')}</strong>
-          <span>${formatDate(entry.ngay_tao, true)}</span>
+          <strong>${escapeHtml(labelOf(ORDER_STATUS_LABELS, entry.trang_thai_moi) || 'Cập nhật')}</strong>
+          <span>${formatDateTime(entry.ngay_tao)}</span>
           ${entry.nguoi_thuc_hien ? `<small>${escapeHtml(entry.nguoi_thuc_hien)}</small>` : ''}
           ${entry.ghi_chu ? `<small>${escapeHtml(entry.ghi_chu)}</small>` : ''}
         </li>`).join('')}</ol>` : '<p class="admin-empty">Chưa có lịch sử trạng thái.</p>'}

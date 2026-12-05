@@ -2,7 +2,7 @@
 import { api, ApiError } from '../core/api.js';
 import { addCartItem } from '../core/cart.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
-import { formatVnd } from '../core/format.js';
+import { formatDate, formatVnd } from '../core/format.js';
 import { imageUrl } from '../core/catalog.js';
 import { getStockState } from '../core/stock.js';
 import { mountHeader } from '../components/header.js';
@@ -132,7 +132,7 @@ function renderReviews(data, user, authError = '') {
       return `<article class="detail-review">
       <div class="detail-review__head"><strong>${escapeHtml(review.ten_hien_thi)}</strong><span>${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span></div>
       ${review.binh_luan ? `<p>${escapeHtml(review.binh_luan).replace(/\r?\n/g, '<br>')}</p>` : '<p class="detail-review__empty">Khách hàng không để lại nhận xét.</p>'}
-      <small>${escapeHtml(formatReviewDate(review.ngay_tao))}</small>
+      <small>${escapeHtml(formatDate(review.ngay_tao))}</small>
     </article>`;
     }).join('')}</div>` : '<p class="detail-reviews__empty">Sản phẩm chưa có đánh giá.</p>'}
     ${Number(pagination.total_pages) > 1 ? `<div class="detail-reviews__pagination">
@@ -161,11 +161,6 @@ function renderReviews(data, user, authError = '') {
   qs('#review-delete')?.addEventListener('click', deleteReview);
   qs('#review-prev')?.addEventListener('click', () => { reviewPage -= 1; loadReviews(); });
   qs('#review-next')?.addEventListener('click', () => { reviewPage += 1; loadReviews(); });
-}
-
-function formatReviewDate(value) {
-  const date = new Date(String(value || '').replace(' ', 'T'));
-  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date);
 }
 
 async function loadReviews() {

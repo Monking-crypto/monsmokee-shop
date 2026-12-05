@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="assets/css/components.css">
   <link rel="stylesheet" href="assets/css/customer.css">
   <link rel="stylesheet" href="assets/css/checkout.css">
+  <link rel="stylesheet" href="assets/css/date-fields.css">
 </head>
 <body>
   <div id="site-header"></div>
@@ -57,8 +58,8 @@
         <section id="checkout-pickup-fields" class="checkout-section" hidden>
           <h2>Thời gian nhận hàng</h2>
           <div class="field">
-            <label for="checkout-appointment">Ngày và giờ hẹn</label>
-            <div class="field__box"><input id="checkout-appointment" name="lich_hen" type="datetime-local" step="60"></div>
+            <label for="checkout-appointment-date-display">Ngày và giờ hẹn</label>
+            <div class="field__box"><div id="checkout-appointment" aria-label="Ngày và giờ hẹn"></div></div>
             <p class="field__error" role="alert"></p>
             <small class="checkout-hint">Chọn khung giờ cửa hàng đang hoạt động. Thời gian sẽ được máy chủ kiểm tra khi đặt hàng.</small>
           </div>

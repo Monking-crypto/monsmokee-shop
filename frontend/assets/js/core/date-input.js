@@ -1,25 +1,11 @@
-function validDateParts(year, month, day) {
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year
-    && date.getUTCMonth() + 1 === month
-    && date.getUTCDate() === day;
-}
+import { fromApiDate, toApiDate } from './format.js';
 
 export function isoDateFromDisplay(value) {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(value).trim());
-  if (!match) return '';
-  const [, dayText, monthText, yearText] = match;
-  const day = Number(dayText), month = Number(monthText), year = Number(yearText);
-  if (!validDateParts(year, month, day)) return '';
-  return `${yearText}-${monthText}-${dayText}`;
+  return toApiDate(value);
 }
 
 export function displayDateFromIso(value) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
-  if (!match) return '';
-  const [, yearText, monthText, dayText] = match;
-  if (!validDateParts(Number(yearText), Number(monthText), Number(dayText))) return '';
-  return `${dayText}/${monthText}/${yearText}`;
+  return fromApiDate(value);
 }
 
 export function formatDateInput(event) {

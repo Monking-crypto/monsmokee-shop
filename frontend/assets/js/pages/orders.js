@@ -1,20 +1,14 @@
 // orders.js - lịch sử đơn hàng thành viên
 import { api, ApiError } from '../core/api.js';
 import { escapeHtml, qs } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS } from '../core/constants.js';
 import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 
 const root = qs('#orders-app');
-const statuses = [
-  ['', 'Tất cả đơn hàng'],
-  ['CHO_XU_LY', 'Chờ xác nhận'],
-  ['DANG_GIAO', 'Đang giao'],
-  ['CHO_LAY_HANG', 'Chờ lấy hàng'],
-  ['THANH_CONG', 'Hoàn tất'],
-  ['DA_HUY', 'Đã hủy'],
-];
+const statuses = ['', 'CHO_XU_LY', 'DANG_GIAO', 'CHO_LAY_HANG', 'THANH_CONG', 'DA_HUY'];
 let status = '';
 let page = 1;
 let pagination = { total: 0, total_pages: 1 };
@@ -47,14 +41,14 @@ function render() {
   root.setAttribute('aria-busy', 'false');
   const rows = orders.map((order) => `<article class="customer-order-card">
     <div class="customer-order-card__head"><div><span>Mã đơn</span><strong>${escapeHtml(order.ma_don)}</strong></div>
-      <span class="customer-order-status">${escapeHtml(statuses.find(([key]) => key === order.trang_thai)?.[1] || order.trang_thai)}</span></div>
-    <div class="customer-order-card__meta"><span>${formatDate(order.ngay_tao, true)}</span>
-      <span>${order.hinh_thuc_nhan === 'CLICK_COLLECT' ? 'Nhận tại cửa hàng' : 'Giao hàng'}</span></div>
+      <span class="customer-order-status">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></div>
+    <div class="customer-order-card__meta"><span>${formatDateTime(order.ngay_tao)}</span>
+      <span>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</span></div>
     <div class="customer-order-card__total"><span>Tổng thanh toán</span><strong>${formatVnd(order.tong_thanh_toan)}</strong></div>
     <a class="ms-btn ms-btn--ghost" href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">Xem chi tiết</a>
   </article>`).join('');
   root.innerHTML = `<div class="customer-orders-toolbar"><label for="orders-status">Lọc đơn hàng</label>
-    <select id="orders-status">${statuses.map(([key, label]) => `<option value="${key}" ${status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+    <select id="orders-status">${statuses.map((key) => `<option value="${key}" ${status === key ? 'selected' : ''}>${key ? labelOf(ORDER_STATUS_LABELS, key) : 'Tất cả đơn hàng'}</option>`).join('')}</select>
     <span>${Number(pagination.total) || 0} đơn hàng</span></div>
     ${rows ? `<div class="customer-orders-list">${rows}</div>` : '<section class="orders-panel"><span class="orders-panel__icon"><i class="bi bi-receipt" aria-hidden="true"></i></span><h2>Chưa có đơn hàng</h2><p>Các đơn hàng của bạn sẽ hiển thị tại đây sau khi đặt hàng.</p><a class="ms-btn ms-btn--green" href="san-pham.html">Khám phá sản phẩm</a></section>'}
     <div class="customer-orders-pagination"><button id="orders-prev" class="ms-btn ms-btn--ghost" type="button" ${page <= 1 ? 'disabled' : ''}>Trước</button>

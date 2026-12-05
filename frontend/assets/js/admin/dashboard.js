@@ -1,13 +1,10 @@
 // dashboard.js - tổng quan doanh thu, đơn hàng và cảnh báo kho
 import { api } from '../core/api.js';
 import { escapeHtml, qs } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS } from '../core/constants.js';
 
 const root = qs('#admin-page-content');
-const orderLabels = {
-  cho_xu_ly: 'Chờ xử lý', dang_giao: 'Đang giao', cho_lay_hang: 'Chờ lấy hàng',
-  thanh_cong: 'Thành công', da_huy: 'Đã hủy',
-};
 
 function renderSkeleton() {
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Tổng quan</div>
@@ -42,8 +39,8 @@ function render(data) {
       <section class="admin-panel admin-panel--wide"><div class="admin-panel__head"><h2>10 đơn hàng mới nhất</h2><a href="don-hang.html">Xem tất cả</a></div>
         ${orders.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Hình thức</th><th>Tổng</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead><tbody>
           ${orders.map((order) => `<tr><td><a href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">${escapeHtml(order.ma_don_hang)}</a></td>
-            <td>${escapeHtml(order.khach_hang?.ho_ten || '')}</td><td>${order.hinh_thuc_nhan === 'click_collect' ? 'Nhận tại cửa hàng' : 'COD'}</td>
-            <td>${formatVnd(order.tong)}</td><td><span class="admin-status admin-status--${escapeHtml(order.trang_thai)}">${escapeHtml(orderLabels[order.trang_thai] || order.trang_thai)}</span></td><td>${formatDate(order.created_at, true)}</td></tr>`).join('')}
+            <td>${escapeHtml(order.khach_hang?.ho_ten || '')}</td><td>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</td>
+            <td>${formatVnd(order.tong)}</td><td><span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></td><td>${formatDateTime(order.created_at)}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="admin-empty">Chưa có đơn hàng.</div>'}</section>
       <section class="admin-panel"><h2>Cảnh báo kho</h2>
         <h3>Sắp hết hàng</h3>${low.length ? `<ul class="admin-alert-list">${low.map((product) => `<li><span>${escapeHtml(product.ten_san_pham)}</span><strong>Còn ${Number(product.so_luong_ton) || 0}</strong></li>`).join('')}</ul>` : '<p class="admin-empty">Không có sản phẩm sắp hết.</p>'}

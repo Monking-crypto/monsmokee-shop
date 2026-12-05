@@ -4,17 +4,11 @@ import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatDate, formatVnd } from '../core/format.js';
+import { formatDateTime, formatVnd } from '../core/format.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
 
 const root = qs('#customer-order-detail');
 const id = new URLSearchParams(location.search).get('id');
-const statusLabels = {
-  CHO_XU_LY: 'Chờ xác nhận',
-  DANG_GIAO: 'Đang giao',
-  CHO_LAY_HANG: 'Chờ lấy hàng',
-  THANH_CONG: 'Hoàn tất',
-  DA_HUY: 'Đã hủy',
-};
 let order;
 
 function renderAddress(address) {
@@ -30,17 +24,17 @@ function render() {
   const history = Array.isArray(order.lich_su) ? order.lich_su : [];
   root.setAttribute('aria-busy', 'false');
   root.innerHTML = `<div class="orders-detail-toolbar"><a href="don-hang.html"><i class="bi bi-arrow-left" aria-hidden="true"></i> Quay lại đơn hàng</a>
-    <span class="customer-order-status">${escapeHtml(statusLabels[order.trang_thai] || order.trang_thai)}</span></div>
+    <span class="customer-order-status">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></div>
     <section class="customer-order-detail-card">
       <h2>Đơn ${escapeHtml(order.ma_don)}</h2>
-      <p>Đặt lúc ${formatDate(order.ngay_tao, true)}</p>
+      <p>Đặt lúc ${formatDateTime(order.ngay_tao)}</p>
       <dl class="customer-order-detail__definition">
         <dt>Người nhận</dt><dd>${escapeHtml(order.ten_nguoi_nhan || '')}</dd>
         <dt>Số điện thoại</dt><dd>${escapeHtml(order.so_dien_thoai || '')}</dd>
-        <dt>Hình thức nhận</dt><dd>${order.hinh_thuc_nhan === 'CLICK_COLLECT' ? 'Nhận tại cửa hàng' : 'Giao hàng'}</dd>
+        <dt>Hình thức nhận</dt><dd>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</dd>
         <dt>Địa chỉ / cửa hàng</dt><dd>${escapeHtml(renderAddress(order.dia_chi))}</dd>
-        ${order.lich_hen ? `<dt>Giờ hẹn nhận</dt><dd>${formatDate(order.lich_hen, true)}</dd>` : ''}
-        <dt>Thanh toán</dt><dd>${escapeHtml(order.phuong_thuc_thanh_toan || '—')}</dd>
+        ${order.lich_hen ? `<dt>Giờ hẹn nhận</dt><dd>${formatDateTime(order.lich_hen)}</dd>` : ''}
+        <dt>Thanh toán</dt><dd>${escapeHtml(labelOf(PAYMENT_METHOD_LABELS, order.phuong_thuc_thanh_toan) || '—')}</dd>
         ${order.ghi_chu ? `<dt>Ghi chú</dt><dd>${escapeHtml(order.ghi_chu)}</dd>` : ''}
       </dl>
       <h3>Sản phẩm</h3>
@@ -54,8 +48,8 @@ function render() {
         <dt>Tổng thanh toán</dt><dd>${formatVnd(summary.tong_thanh_toan)}</dd>
       </dl>
       ${history.length ? `<h3>Lịch sử đơn hàng</h3><ol class="customer-order-history">${history.map((entry) => `<li>
-        <strong>${escapeHtml(statusLabels[entry.trang_thai_moi] || entry.trang_thai_moi || 'Cập nhật')}</strong>
-        <span>${formatDate(entry.ngay_tao, true)}</span></li>`).join('')}</ol>` : ''}
+        <strong>${escapeHtml(labelOf(ORDER_STATUS_LABELS, entry.trang_thai_moi) || 'Cập nhật')}</strong>
+        <span>${formatDateTime(entry.ngay_tao)}</span></li>`).join('')}</ol>` : ''}
       ${canCancel ? '<button class="ms-btn ms-btn--ghost" id="customer-order-cancel" type="button">Hủy đơn hàng</button>' : ''}
     </section>`;
   qs('#customer-order-cancel')?.addEventListener('click', cancelOrder);
