@@ -1,3 +1,5 @@
+import { getStockQuantity } from './stock.js';
+
 const CATEGORY_ICONS = {
   'banh-keo': 'cookie',
   'mi-goi': 'cup-hot',
@@ -53,6 +55,7 @@ export function toProductView(raw) {
   const discount = integer(product.phan_tram_giam);
   const image = product.anh ?? product.hinh_anh ?? product.anh_thumb ?? null;
   const thumbnail = product.anh_thumb ?? product.hinh_anh_thumb ?? image;
+  const stockQuantity = getStockQuantity(product);
   const result = {
     ...product,
     id: integer(product.id),
@@ -68,10 +71,10 @@ export function toProductView(raw) {
     anh_thumb: thumbnail,
     hinh_anh: image,
     hinh_anh_thumb: thumbnail,
-    so_luong_ton: integer(product.so_luong_ton),
+    so_luong_ton: stockQuantity,
     con_hang: typeof product.con_hang === 'boolean'
       ? product.con_hang
-      : integer(product.so_luong_ton) > 0,
+      : stockQuantity === null ? undefined : stockQuantity > 0,
     danh_muc: category || {
       id: integer(product.danh_muc_id),
       ten_danh_muc: String(product.ten_danh_muc ?? ''),
@@ -232,23 +235,25 @@ export function toCartView(raw) {
     const entry = objectOrEmpty(item);
     const quantity = integer(entry.so_luong);
     const price = money(entry.gia_ban_hieu_luc ?? entry.don_gia);
+    const product = toProductView(entry.san_pham || {
+      id: entry.san_pham_id,
+      ten_san_pham: entry.ten,
+      anh_thumb: entry.anh_thumb,
+      don_vi_tinh: entry.don_vi_tinh,
+      gia_ban: entry.gia_goc,
+      gia_goc: entry.gia_goc,
+      gia_ban_hieu_luc: price,
+      phan_tram_giam: entry.phan_tram_giam,
+      con_hang: entry.con_hang,
+    });
+    if (typeof entry.con_hang === 'boolean') product.con_hang = entry.con_hang;
     return {
       ...entry,
-      san_pham: toProductView(entry.san_pham || {
-        id: entry.san_pham_id,
-        ten_san_pham: entry.ten,
-        anh_thumb: entry.anh_thumb,
-        don_vi_tinh: entry.don_vi_tinh,
-        gia_ban: entry.gia_goc,
-        gia_goc: entry.gia_goc,
-        gia_ban_hieu_luc: price,
-        phan_tram_giam: entry.phan_tram_giam,
-        con_hang: entry.con_hang,
-      }),
+      san_pham: product,
       so_luong: quantity,
       don_gia: price,
       thanh_tien: money(entry.thanh_tien ?? price * quantity),
-      con_hang: entry.con_hang === true,
+      con_hang: typeof entry.con_hang === 'boolean' ? entry.con_hang : product.con_hang,
       canh_bao: typeof entry.canh_bao === 'string' ? entry.canh_bao : '',
     };
   });

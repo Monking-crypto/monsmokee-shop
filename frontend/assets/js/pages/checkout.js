@@ -5,6 +5,7 @@ import { formatVnd } from '../core/format.js';
 import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
+import { isOutOfStock } from '../core/stock.js';
 
 const root = qs('#checkout-app');
 const form = qs('#checkout-form');
@@ -153,7 +154,7 @@ function previewPayload() {
 function renderPreview(data) {
   const items = Array.isArray(data?.items) ? data.items : [];
   const summary = data?.summary || {};
-  const unavailable = items.some((item) => item.con_hang === false);
+  const unavailable = items.some(isOutOfStock);
   const codAvailable = Array.isArray(data?.phuong_thuc_thanh_toan_kha_dung)
     ? data.phuong_thuc_thanh_toan_kha_dung.includes('COD')
     : data?.giao_hang?.cho_phep_cod !== false;
@@ -183,7 +184,7 @@ function canSubmit() {
       && !awaitingTotalConfirmation
       && Array.isArray(items)
       && items.length > 0
-      && !items.some((item) => item.con_hang === false)
+      && !items.some(isOutOfStock)
       && codAvailable;
 }
 

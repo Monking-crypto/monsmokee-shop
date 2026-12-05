@@ -55,7 +55,8 @@ function recordServerTime(response) {
 function useMock(path) {
   if (isAuthPath(path)) return CONFIG.USE_AUTH_MOCK;
   const route = path.split('?')[0];
-  if (route === '/categories' || route === '/products' || /^\/products\/\d+$/.test(route)) {
+  if (route === '/categories' || route === '/products' || /^\/products\/\d+$/.test(route)
+    || /^\/products\/\d+\/suggestions$/.test(route)) {
     return !CONFIG.LIVE.catalog;
   }
   if (route === '/promotions/active') return !CONFIG.LIVE.promotions;
@@ -66,7 +67,7 @@ function useMock(path) {
   }
   if (route === '/checkout/preview') return !CONFIG.LIVE.checkout;
   if (route === '/orders') return !CONFIG.LIVE.checkout || !CONFIG.LIVE.customerOrders;
-  if (/^\/orders\/\d+$/.test(route)) return !CONFIG.LIVE.customerOrders;
+  if (/^\/orders\/\d+(?:\/cancel)?$/.test(route)) return !CONFIG.LIVE.customerOrders;
   if (/^\/products\/\d+\/reviews(?:\/me)?$/.test(route)) return !CONFIG.LIVE.productReviews;
   if (route === '/admin/stock-receipts' || route.startsWith('/admin/stock-receipts/')
     || route === '/admin/batches' || route === '/admin/stock-history') {

@@ -1,6 +1,7 @@
 import { escapeHtml } from '../core/ui.js';
 import { imageUrl } from '../core/catalog.js';
 import { formatVnd } from '../core/format.js';
+import { getStockLimit } from '../core/stock.js';
 
 let activeDialog;
 
@@ -18,14 +19,9 @@ export function confirmDialog({
   const returnFocus = document.activeElement;
 
   // Giới hạn số lượng: theo tồn kho nếu API có trả số hợp lệ, nếu không thì tối đa 99 (backend sẽ kiểm tra lại, vượt tồn kho trả 422)
-  const stock = Number(product?.so_luong_ton);
-  const hasStock = Boolean(product)
-    && product.so_luong_ton !== null
-    && product.so_luong_ton !== undefined
-    && product.so_luong_ton !== ''
-    && Number.isFinite(stock);
+  const stock = getStockLimit(product);
   const maxQuantity = product
-    ? (hasStock ? Math.max(1, Math.min(99, Math.floor(stock))) : 99)
+    ? (stock !== null ? Math.max(1, Math.min(99, Math.floor(stock))) : 99)
     : 1;
 
   const dialog = document.createElement('div');

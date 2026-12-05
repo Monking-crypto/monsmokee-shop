@@ -4,6 +4,7 @@ import { addCartItem } from '../core/cart.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
 import { formatVnd } from '../core/format.js';
 import { imageUrl } from '../core/catalog.js';
+import { getStockState } from '../core/stock.js';
 import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
@@ -38,9 +39,10 @@ function renderProduct(product) {
   const originalPrice = Number(product.gia_goc ?? product.gia_ban ?? product.gia);
   const currentPrice = Number(product.gia_ban_hieu_luc ?? product.gia_hieu_luc ?? product.gia_ban ?? product.gia);
   const discount = Math.max(0, Number(product.phan_tram_giam) || 0);
-  const available = product.con_hang !== undefined
-    ? Boolean(product.con_hang)
-    : Number(product.so_luong_ton) > 0;
+  const stockState = getStockState(product);
+  const available = stockState !== 'out';
+  const stockLabel = stockState === 'out' ? 'Hết hàng'
+    : stockState === 'in' ? 'Còn hàng' : 'Tình trạng hàng sẽ được xác nhận khi đặt hàng';
   const category = product.danh_muc && typeof product.danh_muc === 'object' ? product.danh_muc : {};
   const categoryName = category.ten_danh_muc || product.ten_danh_muc || '';
   const image = imageUrl(product.anh || product.hinh_anh || product.anh_thumb);
@@ -62,7 +64,7 @@ function renderProduct(product) {
         <h1 id="detail-title">${safeName}</h1>
         <div class="detail-meta">
           ${product.don_vi_tinh ? `<span>Đơn vị: ${escapeHtml(product.don_vi_tinh)}</span>` : ''}
-          <span class="detail-stock${available ? '' : ' is-out'}"><i class="bi ${available ? 'bi-check-circle-fill' : 'bi-x-circle-fill'}" aria-hidden="true"></i> ${available ? 'Còn hàng' : 'Hết hàng'}</span>
+          <span class="detail-stock${stockState === 'out' ? ' is-out' : ''}"><i class="bi ${stockState === 'out' ? 'bi-x-circle-fill' : 'bi-check-circle-fill'}" aria-hidden="true"></i> ${stockLabel}</span>
         </div>
         <div class="detail-price">
           <strong class="detail-price__current">${formatVnd(currentPrice)}</strong>

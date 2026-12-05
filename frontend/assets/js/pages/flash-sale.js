@@ -139,8 +139,6 @@ function normalizeSaleProduct(product) {
     phan_tram_giam: Number(product.phan_tram_giam) || 10,
     nhan_khuyen_mai: product.nhan_khuyen_mai || 'THU_SAU',
   };
-  if (Number.isFinite(Number(product.so_luong_ton))) normalized.so_luong_ton = Number(product.so_luong_ton);
-  else if (typeof product.con_hang === 'boolean') normalized.con_hang = product.con_hang;
   return normalized;
 }
 

@@ -252,7 +252,8 @@ function cartData() {
     phi_ship_tam_tinh = distance <= 2.5 ? 0 : tam_tinh - giam_gia >= 50000 ? 15000 : 0;
   }
   return {
-    items, count: items.reduce((sum, item) => sum + item.so_luong, 0),
+    items: items.map((item) => ({ ...item, san_pham: publicProduct(item.san_pham) })),
+    count: items.reduce((sum, item) => sum + item.so_luong, 0),
     tam_tinh, giam_gia, phi_ship_tam_tinh, tong: tongSauGiam + (phi_ship_tam_tinh ?? 0),
   };
 }
@@ -368,6 +369,38 @@ function home() {
   };
 }
 
+function publicProduct(product) {
+  const { so_luong_ton, ...data } = product;
+  return {
+    ...data,
+    con_hang: typeof product.con_hang === 'boolean'
+      ? product.con_hang
+      : Number(so_luong_ton) > 0,
+  };
+}
+
+function publicPromotion(promotion) {
+  return {
+    ...promotion,
+    products: Array.isArray(promotion?.products) ? promotion.products.map(publicProduct) : [],
+  };
+}
+
+function publicHome() {
+  const data = home();
+  return {
+    ...data,
+    friday_sale: publicPromotion(data.friday_sale),
+    near_expiry: data.near_expiry.map(publicProduct),
+    best_sellers: data.best_sellers.map(publicProduct),
+    suggested: data.suggested.map(publicProduct),
+    sections: data.sections.map((section) => ({
+      ...section,
+      products: section.products.map(publicProduct),
+    })),
+  };
+}
+
 function listProducts(params) {
   const q = normalizeKeyword(params.get('q') || '');
   const categories = allCategories();
@@ -409,7 +442,6 @@ function listProducts(params) {
       nhan_khuyen_mai: saleProduct ? 'THU_SAU' : (current.nhan_khuyen_mai || (params.get('near_expiry') === '1' ? 'CAN_HAN' : null)),
       anh_thumb: current.hinh_anh || 'placeholder-product.svg',
       don_vi_tinh: current.don_vi_tinh || '',
-      so_luong_ton: Number(current.so_luong_ton) || 0,
       con_hang: Number(current.so_luong_ton) > 0,
       danh_muc_id: Number(current.danh_muc_id),
       danh_muc_slug: category?.slug || '',
@@ -441,8 +473,8 @@ export async function handle(method, path, body = {}) {
   const [route, query = ''] = path.split('?');
   const params = new URLSearchParams(query);
   if (route === '/csrf') return ok({ token: 'mock' });
-  if (route === '/home') return ok(home());
-  if (route === '/promotions/friday-sale' && method === 'GET') return ok(fridaySaleData());
+  if (route === '/home') return ok(publicHome());
+  if (route === '/promotions/friday-sale' && method === 'GET') return ok(publicPromotion(fridaySaleData()));
   if (route === '/categories') return ok({ categories: allCategories().filter(categoryIsVisible) });
   if (route === '/store-info' && method === 'GET') return ok({
     ten_cua_hang: 'MON SMOKEE',
@@ -496,11 +528,24 @@ export async function handle(method, path, body = {}) {
         phan_tram_giam: friday.discount_percent,
         ngay_bat_dau: friday.starts_at,
         ngay_ket_thuc: friday.ends_at,
-        products: friday.products,
+        products: friday.products.map(publicProduct),
       }] : [],
     });
   }
   if (route === '/products' && method === 'GET') return ok(listProducts(params));
+  const suggestionsMatch = route.match(/^\/products\/(\d+)\/suggestions$/);
+  if (suggestionsMatch && method === 'GET') {
+    const id = Number(suggestionsMatch[1]);
+    const product = allProducts().find((item) => item.id === id && productIsVisible(item));
+    if (!product) return fail(404, 'Không tìm thấy sản phẩm');
+    const suggestions = allProducts()
+      .filter((item) => item.id !== id && item.danh_muc_id === product.danh_muc_id
+        && item.so_luong_ton > 0 && productIsVisible(item))
+      .sort((a, b) => b.luot_ban - a.luot_ban)
+      .slice(0, 8)
+      .map(publicProduct);
+    return ok({ product_id: id, suggestions });
+  }
   const productMatch = route.match(/^\/products\/(\d+)$/);
   if (productMatch && method === 'GET') {
     const id = Number(productMatch[1]);

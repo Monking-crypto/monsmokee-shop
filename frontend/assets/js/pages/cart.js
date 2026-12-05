@@ -9,6 +9,7 @@ import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 import { imageUrl } from '../core/catalog.js';
+import { getStockLimit, isOutOfStock } from '../core/stock.js';
 
 const root = qs('#cart-app');
 let cart = null;
@@ -41,15 +42,11 @@ function emptyCart() {
 
 function productRow(item) {
   const product = item.san_pham;
-  const rawStock = Number(product.so_luong_ton);
-  const stock = Number.isFinite(rawStock) ? Math.max(0, rawStock) : null;
+  const stock = getStockLimit(product);
   const quantity = Number(item.so_luong) || 1;
-  const available = typeof item.con_hang === 'boolean'
-    ? item.con_hang
-    : stock === null || stock > 0;
-  const out = !available;
+  const out = isOutOfStock(product);
   const insufficient = out || (stock !== null && stock < quantity);
-  const warning = item.canh_bao || (stock === 0
+  const warning = item.canh_bao || (out
     ? 'Sản phẩm hiện đã hết hàng.'
     : stock !== null && stock < quantity
       ? `Chỉ còn ${stock} sản phẩm trong kho. Vui lòng giảm số lượng.`
@@ -90,9 +87,11 @@ function summary() {
   const addressMissing = fulfillment === 'delivery' && !Number(address?.khu_vuc_id);
   const deliveryUnavailable = fulfillment === 'delivery' && shippingQuote?.giao_duoc === false;
   const quoteMissing = fulfillment === 'delivery' && !addressMissing && !shippingQuote;
-  const inventoryMissing = cart.items.some((item) => item.con_hang === false
-    || (Number.isFinite(Number(item.san_pham.so_luong_ton))
-      && Number(item.san_pham.so_luong_ton) < Number(item.so_luong)));
+  const inventoryMissing = cart.items.some((item) => {
+    const stock = getStockLimit(item.san_pham);
+    return isOutOfStock(item.san_pham)
+      || (stock !== null && stock < Number(item.so_luong));
+  });
   const orderDisabled = busy || addressMissing || quoteMissing || shippingQuoteLoading || deliveryUnavailable || inventoryMissing;
   const orderWarning = addressMissing
     ? 'Hãy chọn khu vực giao hàng để kiểm tra khả năng phục vụ.'
@@ -185,13 +184,13 @@ async function refreshShippingQuote() {
 async function updateQuantity(id, quantity) {
   const item = cart.items.find((entry) => Number(entry.san_pham.id) === Number(id));
   if (!item) return;
-  const stock = Number(item.san_pham.so_luong_ton);
+  const stock = getStockLimit(item.san_pham);
   if (!Number.isInteger(quantity) || quantity < 1) {
     toast('Số lượng tối thiểu là 1.', 'error');
     render();
     return;
   }
-  if (Number.isFinite(stock) && quantity > stock) {
+  if (stock !== null && quantity > stock) {
     toast(`Chỉ còn ${stock} sản phẩm trong kho.`, 'error');
     render();
     return;

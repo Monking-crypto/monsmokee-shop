@@ -6,6 +6,7 @@ import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 import { productCard, productSkeletons, bindProductCards } from '../components/product-card.js';
+import { getStockState } from '../core/stock.js';
 
 const root = qs('#products-content');
 const PAGE_SIZE = 12;
@@ -73,9 +74,7 @@ function renderSkeleton() {
 function filteredProducts() {
   if (CONFIG.LIVE.catalog) return products;
   return products.filter((product) => {
-    const inStock = typeof product.con_hang === 'boolean'
-      ? product.con_hang
-      : Number(product.so_luong_ton) > 0;
+    const inStock = getStockState(product) === 'in';
     return (!params.has('in_stock') || inStock)
       && (!params.has('discount') || Number(product.phan_tram_giam) > 0);
   });
