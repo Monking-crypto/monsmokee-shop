@@ -4,8 +4,8 @@
 
 | Phương thức và đường dẫn | Middleware | Controller | Service | Bảng CSDL |
 |---|---|---|---|---|
-| `GET /api/orders` | `RoleMiddleware(Customer)` — [customer.php:139](../backend/routes/customer.php#L139) | `CustomerOrderController::index` — [CustomerOrderController.php:20](../backend/app/Controllers/Customer/CustomerOrderController.php#L20) | `CustomerOrderService::index` — [CustomerOrderService.php:29](../backend/app/Services/CustomerOrderService.php#L29) | `don_hang` |
-| `GET /api/orders/{id}` | `RoleMiddleware(Customer)` — [customer.php:140](../backend/routes/customer.php#L140) | `CustomerOrderController::show` — [CustomerOrderController.php:28](../backend/app/Controllers/Customer/CustomerOrderController.php#L28) | `CustomerOrderService::show` — [CustomerOrderService.php:89](../backend/app/Services/CustomerOrderService.php#L89) | `don_hang`, `chi_tiet_don_hang`, `lich_su_don_hang`, `nguoi_dung` |
+| `GET /api/orders` | `RoleMiddleware(Customer)` — [customer.php:139](../backend/routes/customer.php#L139) | `CustomerOrderController::index` — [CustomerOrderController.php:20](../backend/app/Controllers/Customer/CustomerOrderController.php#L20) | `CustomerOrderService::index` — [CustomerOrderService.php:29](../backend/app/Services/CustomerOrderService.php#L29) | `don_hang`, `lich_su_don_hang`, `nguoi_dung`, `vai_tro` |
+| `GET /api/orders/{id}` | `RoleMiddleware(Customer)` — [customer.php:140](../backend/routes/customer.php#L140) | `CustomerOrderController::show` — [CustomerOrderController.php:28](../backend/app/Controllers/Customer/CustomerOrderController.php#L28) | `CustomerOrderService::show` — [CustomerOrderService.php:89](../backend/app/Services/Customer/CustomerOrderService.php#L89) | `don_hang`, `chi_tiet_don_hang`, `lich_su_don_hang`, `nguoi_dung`, `vai_tro` |
 | `PATCH /api/orders/{id}/cancel` | `RoleMiddleware(Customer)` + CSRF — [customer.php:141](../backend/routes/customer.php#L141) | `CustomerOrderController::cancel` — [CustomerOrderController.php:39](../backend/app/Controllers/Customer/CustomerOrderController.php#L39) | `CustomerOrderService::cancel` — [CustomerOrderService.php:178](../backend/app/Services/CustomerOrderService.php#L178) | `don_hang`, `lich_su_don_hang` |
 
 ## UC05 — Đánh giá sản phẩm và kiểm duyệt
@@ -39,7 +39,7 @@
 
 | Lệnh | Thực thi | Cấu hình/bảng |
 |---|---|---|
-| `php backend/scripts/auto_cancel_click_collect.php [--dry-run]` | [auto_cancel_click_collect.php:1](../backend/scripts/auto_cancel_click_collect.php) gọi `OrderAdminService::autoCancelOverdue` — [OrderAdminService.php:533](../backend/app/Services/OrderAdminService.php) | `business.php` (`click_collect.auto_cancel_hours`); các bảng `don_hang`, `don_hang_lo_hang`, `lo_hang`, `san_pham`, `lich_su_kho`, `lich_su_don_hang` |
+| `php backend/scripts/auto_cancel_click_collect.php [--dry-run]` | [auto_cancel_click_collect.php:1](../backend/scripts/auto_cancel_click_collect.php) gọi `OrderAdminService::autoCancelOverdue` — [OrderAdminService.php:533](../backend/app/Services/OrderAdminService.php) | `business.php` (`click_collect.auto_cancel_hours`, `order_notifications.automatic_cancelled`); các bảng `don_hang`, `don_hang_lo_hang`, `lo_hang`, `san_pham`, `lich_su_kho`, `lich_su_don_hang` |
 
 ## Bảo mật, quyền sở hữu và toàn vẹn dữ liệu
 
@@ -51,6 +51,8 @@
 | Phân bổ theo FEFO, bỏ qua lô đã hết hạn; bảng liên kết dùng để hoàn chính xác khi hủy | [OrderAdminService.php:288](../backend/app/Services/OrderAdminService.php), [OrderAdminService.php:568](../backend/app/Services/OrderAdminService.php), [009_admin_order_processing.sql](../database/migrations/009_admin_order_processing.sql) |
 | API lỗi SQL trả thông báo chung, log chỉ ghi loại exception | [OrderAdminController.php:72](../backend/app/Controllers/Admin/OrderAdminController.php) |
 | Script tự hủy chỉ chạy CLI, hỗ trợ dry-run và không in chi tiết lỗi CSDL | [auto_cancel_click_collect.php](../backend/scripts/auto_cancel_click_collect.php) |
+| Customer API chỉ trả lý do/thời điểm/loại người hủy và lịch sử ghi chú; loại người hủy chỉ là `KHACH`, `CUA_HANG`, `HE_THONG`, không trả ID/tên Admin | [CustomerOrderService.php:143](../backend/app/Services/CustomerOrderService.php#L143), [CustomerOrderService.php:317](../backend/app/Services/CustomerOrderService.php#L317) |
+| Email hủy/xác nhận được lập lịch sau response sau khi service commit; mail lỗi chỉ log event và loại exception; cron gửi sau từng đơn commit | [CustomerOrderController.php:45](../backend/app/Controllers/Customer/CustomerOrderController.php#L45), [OrderAdminController.php:40](../backend/app/Controllers/Admin/OrderAdminController.php#L40), [OrderNotificationService.php:34](../backend/app/Services/OrderNotificationService.php#L34), [auto_cancel_click_collect.php:46](../backend/scripts/auto_cancel_click_collect.php#L46) |
 | Route đơn Customer yêu cầu đúng vai trò; truy vấn danh sách/chi tiết/cancel đều gắn `user_id`, đơn khác trả cùng `ORDER_NOT_FOUND` | [customer.php:139](../backend/routes/customer.php#L139), [CustomerOrderService.php:29](../backend/app/Services/CustomerOrderService.php#L29), [CustomerOrderService.php:89](../backend/app/Services/CustomerOrderService.php#L89) |
 | Hủy Customer khóa dòng đơn `FOR UPDATE`, chỉ đổi `CHO_XU_LY` chưa trừ kho, ghi lịch sử cùng transaction | [CustomerOrderService.php:178](../backend/app/Services/CustomerOrderService.php#L178) |
 | Route ghi review Customer yêu cầu role + CSRF; review Admin yêu cầu AdminMiddleware + CSRF | [customer.php:148](../backend/routes/customer.php#L148), [admin.php:259](../backend/routes/admin.php#L259), [CsrfMiddleware.php](../backend/app/Middleware/CsrfMiddleware.php), [AdminMiddleware.php](../backend/app/Middleware/AdminMiddleware.php) |
@@ -109,4 +111,13 @@ Tất cả API dưới đây là GET chỉ đọc, dùng `AdminMiddleware` (bao 
 | Kiểm thử | Helper tồn chung, lô hết hạn/phiếu chưa hoàn thành và stale shadow: `backend/tests/stock_consistency_test.php`; giỏ/preview/đặt đơn/FEFO/hoàn kho: `cart_test.php`, `checkout_service_test.php`, `admin_orders_test.php`; nhập/điều chỉnh: `inventory_product_features_test.php`. |
 
 Lịch sử kho biểu diễn biến động đã ghi, còn tồn bán được là ảnh chụp hiện thời của các lô hợp lệ. Vì vậy tổng số lượng biến động lịch sử không nhất thiết bằng tồn bán được nếu còn lô hết hạn hoặc phiếu nhập bị hủy; số tồn khả dụng hiện tại không được suy ra từ tổng lịch sử.
+
+## Bước 24 — Tồn kho Admin và tồn đầu kỳ
+
+| Luồng | Thành phần và invariant |
+|---|---|
+| Danh sách/chi tiết Admin | `so_luong_ton` giữ tương thích nhưng bằng tồn khả dụng; các field mới là `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`. Cùng `StockQuery` như phía khách/FEFO — [ProductAdminController.php:100](../backend/app/Controllers/Admin/ProductAdminController.php#L100), [StockQuery.php:39](../backend/app/Services/StockQuery.php#L39). |
+| Tạo sản phẩm có tồn ban đầu | Tồn dương bắt buộc ngày sản xuất và hạn sử dụng; sản phẩm, phiếu nhập, chi tiết, lô, lịch sử và cột tồn bản sao cùng transaction. Tồn bằng 0/bỏ qua không tạo lô — [ProductAdminController.php:202](../backend/app/Controllers/Admin/ProductAdminController.php#L202), [ProductAdminController.php:864](../backend/app/Controllers/Admin/ProductAdminController.php#L864). |
+| Sửa sản phẩm | Request có `so_luong_ton` trả `422` hướng dẫn dùng Nhập kho hoặc Điều chỉnh tồn — [ProductAdminController.php:632](../backend/app/Controllers/Admin/ProductAdminController.php#L632). |
+| Kiểm tra lệch | Chạy `php backend/scripts/stock_audit.php` hoặc `php backend/scripts/stock_audit.php --json`; CLI chỉ đọc, báo tồn cột lệch, tồn cột dương không có lô, sản phẩm chỉ còn lô hết hạn cùng gợi ý — [stock_audit.php](../backend/scripts/stock_audit.php), [StockAuditService.php](../backend/app/Services/StockAuditService.php). |
 

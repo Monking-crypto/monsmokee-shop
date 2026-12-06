@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App\Controllers\Admin;
 
 use App\Services\StockQuery;
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 use PDOException;
 use Logger;
@@ -21,6 +23,7 @@ final class ProductAdminController
     private const MAX_PER_PAGE = 50;
     private const MAX_IMAGE_BYTES = 2097152;
     private const MAX_PRICE = 999999999;
+    private const MAX_STOCK = 2147483647;
 
     public function __construct(
         private PDO $pdo,
@@ -101,21 +104,27 @@ final class ProductAdminController
                 'SELECT s.id, s.danh_muc_id, s.ten_san_pham, s.ten_khong_dau,
                         s.mo_ta, s.hinh_anh, s.don_vi_tinh, s.gia_ban,
                         COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                        COALESCE(available_stock.so_luong_ton, 0) AS so_luong_kha_dung,
+                        COALESCE(stock_lot_summary.so_luong_het_han, 0) AS so_luong_het_han,
+                        COALESCE(stock_lot_summary.so_lo, 0) AS so_lo,
                         s.muc_ton_toi_thieu, s.trang_thai,
                         s.giam_can_han, s.phan_tram_giam_can_han, s.luot_ban,
                         s.ngay_tao, s.ngay_cap_nhat, d.ten_danh_muc
                  FROM san_pham s
                  JOIN danh_muc d ON d.id = s.danh_muc_id
-                 ' . StockQuery::availableJoin('s') . $where . '
+                 ' . StockQuery::availableJoin('s') . '
+                 ' . StockQuery::lotSummaryJoin('s') . $where . '
                  ORDER BY s.ngay_tao DESC, s.id DESC
                  LIMIT ? OFFSET ?'
             );
-            $list->bindValue(1, StockQuery::today(), PDO::PARAM_STR);
+            $today = StockQuery::today();
+            $list->bindValue(1, $today, PDO::PARAM_STR);
+            $list->bindValue(2, $today, PDO::PARAM_STR);
             foreach ($values as $index => $value) {
-                $list->bindValue($index + 2, $value);
+                $list->bindValue($index + 3, $value);
             }
-            $list->bindValue(count($values) + 2, $perPage, PDO::PARAM_INT);
-            $list->bindValue(count($values) + 3, $offset, PDO::PARAM_INT);
+            $list->bindValue(count($values) + 3, $perPage, PDO::PARAM_INT);
+            $list->bindValue(count($values) + 4, $offset, PDO::PARAM_INT);
             $list->execute();
             $products = array_map(
                 fn(array $row): array => $this->mapProduct($row),
@@ -145,16 +154,21 @@ final class ProductAdminController
             'SELECT s.id, s.danh_muc_id, s.ten_san_pham, s.ten_khong_dau,
                     s.mo_ta, s.hinh_anh, s.don_vi_tinh, s.gia_ban,
                     COALESCE(available_stock.so_luong_ton, 0) AS so_luong_ton,
+                    COALESCE(available_stock.so_luong_ton, 0) AS so_luong_kha_dung,
+                    COALESCE(stock_lot_summary.so_luong_het_han, 0) AS so_luong_het_han,
+                    COALESCE(stock_lot_summary.so_lo, 0) AS so_lo,
                     s.muc_ton_toi_thieu, s.trang_thai,
                     s.giam_can_han, s.phan_tram_giam_can_han, s.luot_ban,
                     s.ngay_tao, s.ngay_cap_nhat, d.ten_danh_muc
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
              ' . StockQuery::availableJoin('s') . '
+             ' . StockQuery::lotSummaryJoin('s') . '
              WHERE s.id = ?
              LIMIT 1'
         );
-        $query->execute([StockQuery::today(), $id]);
+        $today = StockQuery::today();
+        $query->execute([$today, $today, $id]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             Response::error('Không tìm thấy sản phẩm', 404);
@@ -201,7 +215,7 @@ final class ProductAdminController
 
     public function create(Request $request, array $params = []): void
     {
-        $input = $this->validatedInput($request->all());
+        $input = $this->validatedInput($request->all(), true);
         if (isset($input['errors'])) {
             Response::error('Dữ liệu sản phẩm không hợp lệ', 422, $input['errors']);
             return;
@@ -213,24 +227,38 @@ final class ProductAdminController
             return;
         }
 
-        $insert = $this->pdo->prepare(
-            'INSERT INTO san_pham
-                (danh_muc_id, ten_san_pham, ten_khong_dau, mo_ta, don_vi_tinh,
-                gia_ban, hinh_anh, so_luong_ton, muc_ton_toi_thieu, trang_thai)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 1)'
-        );
-        $insert->execute([
-            $input['danh_muc_id'],
-            $input['ten'],
-            $this->normalizeKeyword($input['ten']),
-            $input['mo_ta'],
-            $input['don_vi_tinh'],
-            $input['gia'],
-            $input['anh'],
-            $input['muc_ton_toi_thieu']
-                ?? max(0, (int) ($this->businessConfig['stock']['low_stock_threshold_default'] ?? 10)),
-        ]);
-        $id = (int) $this->pdo->lastInsertId();
+        $this->pdo->beginTransaction();
+        try {
+            $insert = $this->pdo->prepare(
+                'INSERT INTO san_pham
+                    (danh_muc_id, ten_san_pham, ten_khong_dau, mo_ta, don_vi_tinh,
+                    gia_ban, hinh_anh, so_luong_ton, muc_ton_toi_thieu, trang_thai)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 1)'
+            );
+            $insert->execute([
+                $input['danh_muc_id'],
+                $input['ten'],
+                $this->normalizeKeyword($input['ten']),
+                $input['mo_ta'],
+                $input['don_vi_tinh'],
+                $input['gia'],
+                $input['anh'],
+                $input['muc_ton_toi_thieu']
+                    ?? max(0, (int) ($this->businessConfig['stock']['low_stock_threshold_default'] ?? 10)),
+            ]);
+            $id = (int) $this->pdo->lastInsertId();
+            if ($input['so_luong_ton'] > 0) {
+                $this->createInitialStock($id, $input);
+            }
+            $this->pdo->commit();
+        } catch (Throwable $error) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            Logger::error('Admin product creation failed: ' . $error::class);
+            Response::error('Không thể tạo sản phẩm lúc này', 500);
+            return;
+        }
         $this->audit('product.created', $id);
         Response::success('Đã tạo sản phẩm', ['id' => $id], 201);
     }
@@ -590,7 +618,7 @@ final class ProductAdminController
         );
     }
 
-    private function validatedInput(array $input): array
+    private function validatedInput(array $input, bool $creating = false): array
     {
         $errors = [];
         foreach ([
@@ -604,6 +632,9 @@ final class ProductAdminController
             if (array_key_exists($unsupportedField, $input)) {
                 $errors[$unsupportedField] = 'Trường này không còn được API quản trị hỗ trợ';
             }
+        }
+        if (!$creating && array_key_exists('so_luong_ton', $input)) {
+            $errors['so_luong_ton'] = 'Không sửa tồn tại đây; dùng Nhập kho hoặc Điều chỉnh tồn';
         }
 
         $name = $input['ten'] ?? null;
@@ -665,6 +696,32 @@ final class ProductAdminController
                 $minimumStock = null;
             }
         }
+        $initialStock = 0;
+        $manufactureDate = null;
+        $expiryDate = null;
+        if ($creating && array_key_exists('so_luong_ton', $input)) {
+            $initialStock = $this->nonNegativeJsonInteger($input['so_luong_ton']);
+            if ($initialStock === null || $initialStock > self::MAX_STOCK) {
+                $errors['so_luong_ton'] = 'so_luong_ton phải là số nguyên JSON từ 0 đến giới hạn kho';
+                $initialStock = 0;
+            } elseif ($initialStock > 0) {
+                $today = StockQuery::today();
+                $manufactureDate = $this->dateValue($input['ngay_san_xuat'] ?? null);
+                $expiryDate = $this->dateValue($input['han_su_dung'] ?? null);
+                if ($manufactureDate === null) {
+                    $errors['ngay_san_xuat'] = 'ngay_san_xuat là bắt buộc theo định dạng YYYY-MM-DD';
+                } elseif ($manufactureDate > $today) {
+                    $errors['ngay_san_xuat'] = 'Ngày sản xuất không được ở tương lai';
+                }
+                if ($expiryDate === null) {
+                    $errors['han_su_dung'] = 'han_su_dung là bắt buộc theo định dạng YYYY-MM-DD';
+                } elseif ($expiryDate <= $today) {
+                    $errors['han_su_dung'] = 'Hạn sử dụng phải còn hiệu lực';
+                } elseif ($manufactureDate !== null && $expiryDate <= $manufactureDate) {
+                    $errors['han_su_dung'] = 'Hạn sử dụng phải sau ngày sản xuất';
+                }
+            }
+        }
 
         return $errors === []
             ? [
@@ -675,6 +732,9 @@ final class ProductAdminController
                 'mo_ta' => $description,
                 'anh' => $image,
                 'muc_ton_toi_thieu' => $minimumStock,
+                'so_luong_ton' => $initialStock,
+                'ngay_san_xuat' => $manufactureDate,
+                'han_su_dung' => $expiryDate,
             ]
             : ['errors' => $errors];
     }
@@ -793,9 +853,90 @@ final class ProductAdminController
             'anh' => $image,
             'anh_thumb' => $this->imageService->cardImagePath($image),
             'so_luong_ton' => (int) $row['so_luong_ton'],
+            'so_luong_kha_dung' => (int) $row['so_luong_kha_dung'],
+            'so_luong_het_han' => (int) $row['so_luong_het_han'],
+            'so_lo' => (int) $row['so_lo'],
             'muc_ton_toi_thieu' => (int) $row['muc_ton_toi_thieu'],
             'trang_thai' => (int) $row['trang_thai'],
         ];
+    }
+
+    private function createInitialStock(int $productId, array $input): void
+    {
+        $quantity = (int) $input['so_luong_ton'];
+        $receiptCode = 'PN' . date('ymd') . strtoupper(bin2hex(random_bytes(5)));
+        $adminId = (int) Session::get('user_id');
+        $note = 'Nhập tồn ban đầu khi tạo sản phẩm';
+        $receipt = $this->pdo->prepare(
+            'INSERT INTO phieu_nhap_kho
+                (ma_phieu, admin_id, ngay_nhap, nha_cung_cap, tong_tien_nhap, ghi_chu, trang_thai)
+             VALUES (?, ?, CURRENT_TIMESTAMP, ?, 0, ?, \'HOAN_THANH\')'
+        );
+        $receipt->execute([$receiptCode, $adminId > 0 ? $adminId : null, 'Tồn đầu kỳ', $note]);
+        $receiptId = (int) $this->pdo->lastInsertId();
+        $lotNumber = 'INIT-' . $productId . '-' . strtoupper(bin2hex(random_bytes(4)));
+        $detail = $this->pdo->prepare(
+            'INSERT INTO chi_tiet_phieu_nhap
+                (phieu_nhap_id, san_pham_id, so_luong_nhap, gia_nhap,
+                 ngay_san_xuat, han_su_dung, so_lo)
+             VALUES (?, ?, ?, 0, ?, ?, ?)'
+        );
+        $detail->execute([
+            $receiptId,
+            $productId,
+            $quantity,
+            $input['ngay_san_xuat'],
+            $input['han_su_dung'],
+            $lotNumber,
+        ]);
+        $detailId = (int) $this->pdo->lastInsertId();
+        $batch = $this->pdo->prepare(
+            'INSERT INTO lo_hang
+                (san_pham_id, chi_tiet_phieu_nhap_id, ngay_san_xuat,
+                 han_su_dung, so_luong_nhap, so_luong_con)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $batch->execute([
+            $productId,
+            $detailId,
+            $input['ngay_san_xuat'],
+            $input['han_su_dung'],
+            $quantity,
+            $quantity,
+        ]);
+        $today = StockQuery::today();
+        $available = StockQuery::syncProductShadow($this->pdo, $productId, $today);
+        $history = $this->pdo->prepare(
+            'INSERT INTO lich_su_kho
+                (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
+                 tham_chieu_loai, tham_chieu_id, nguoi_thuc_hien_id, ghi_chu)
+             VALUES (?, \'NHAP_KHO\', ?, ?, \'PHIEU_NHAP\', ?, ?, ?)'
+        );
+        $history->execute([
+            $productId,
+            $quantity,
+            $available,
+            $receiptId,
+            $adminId > 0 ? $adminId : null,
+            $note,
+        ]);
+    }
+
+    private function dateValue(mixed $value): ?string
+    {
+        if (!is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return null;
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        $errors = DateTimeImmutable::getLastErrors();
+        if (
+            $date === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $date->format('Y-m-d') !== $value
+        ) {
+            return null;
+        }
+        return $value;
     }
 
     private function positiveJsonInteger(mixed $value): ?int

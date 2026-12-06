@@ -65,6 +65,7 @@
 @stockReceiptDate =
 @manufactureDate =
 @expiryDate =
+@initialProductStock = 0
 @minPrice =
 @maxPrice =
 @suggestionProductId =
@@ -214,10 +215,10 @@ X-CSRF-Token: {{csrfForClickCollectOrder.response.body.data.csrf_token}}
   "lich_hen": "{{clickCollectAppointment}}"
 }
 
-### 16C Customer: danh sách đơn của chính mình (lọc trang_thai tùy chọn)
+### 16C/25 Customer: danh sách đơn; đơn đã hủy có lý do, thời điểm và loại người hủy
 GET http://localhost/monsmokee/backend/public/api/orders?page=1&per_page=20&trang_thai={{customerOrderStatus}}
 
-### 16C Customer: chi tiết đơn của chính mình
+### 16C/25 Customer: chi tiết và lịch sử; không trả ID/tên Admin trong lịch sử
 GET http://localhost/monsmokee/backend/public/api/orders/{{customerOrderId}}
 
 ### 16C Customer: hủy đơn còn CHO_XU_LY; lấy CSRF mới ngay trước PATCH
@@ -690,7 +691,7 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
 {"trang_thai": 1}
 
-### Admin: tạo sản phẩm (tồn kho được khởi tạo bằng 0)
+### Bước 24 Admin: tạo sản phẩm; tồn 0 không tạo lô, tồn dương yêu cầu hai ngày lô
 # @name createAdminProduct
 POST http://localhost/monsmokee/backend/public/api/admin/products
 Content-Type: application/json
@@ -703,7 +704,10 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
   "don_vi_tinh": "gói",
   "mo_ta": "Sản phẩm dùng để kiểm thử quản trị",
   "anh": null,
-  "muc_ton_toi_thieu": 10
+  "muc_ton_toi_thieu": 10,
+  "so_luong_ton": {{initialProductStock}},
+  "ngay_san_xuat": "{{manufactureDate}}",
+  "han_su_dung": "{{expiryDate}}"
 }
 
 ### Xóa danh mục khi còn sản phẩm đang bán - phải trả 409 CATEGORY_HAS_PRODUCTS
@@ -714,13 +718,13 @@ GET http://localhost/monsmokee/backend/public/api/csrf
 DELETE http://localhost/monsmokee/backend/public/api/admin/categories/{{createAdminCategory.response.body.data.id}}
 X-CSRF-Token: {{csrfBeforeActiveCategoryDelete.response.body.data.csrf_token}}
 
-### Admin: tìm và lọc sản phẩm
+### Bước 24 Admin: tìm/lọc sản phẩm; so_luong_ton = so_luong_kha_dung
 GET http://localhost/monsmokee/backend/public/api/admin/products?q={{newProductName}}&category_id={{createAdminCategory.response.body.data.id}}&trang_thai=1&page=1&per_page=20
 
-### Admin: chi tiết sản phẩm
+### Bước 24 Admin: chi tiết gồm so_luong_kha_dung, so_luong_het_han, so_lo và các lô
 GET http://localhost/monsmokee/backend/public/api/admin/products/{{createAdminProduct.response.body.data.id}}
 
-### Admin: cập nhật sản phẩm (không gửi tồn kho hoặc hạn sử dụng)
+### Bước 24 Admin: cập nhật chỉ field sản phẩm; không gửi so_luong_ton/ngày lô
 PUT http://localhost/monsmokee/backend/public/api/admin/products/{{createAdminProduct.response.body.data.id}}
 Content-Type: application/json
 X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
@@ -905,6 +909,8 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 ### Admin: chi tiết sản phẩm gồm tồn tổng và hạn gần nhất
 GET http://localhost/monsmokee/backend/public/api/admin/products/{{stockProductId}}
 
+# CLI chỉ đọc để đối chiếu tồn cột với các lô: php backend/scripts/stock_audit.php [--json]
+
 ### Admin: hủy phiếu khi toàn bộ lô còn nguyên số lượng
 POST http://localhost/monsmokee/backend/public/api/admin/stock-receipts/{{createStockReceipt.response.body.data.id}}/cancel
 Content-Type: application/json
@@ -980,7 +986,7 @@ GET http://localhost/monsmokee/backend/public/api/admin/orders?page=1&per_page=2
 ### 17A Admin: chi tiết đơn và lô đã trừ (điền adminOrderId)
 GET http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}
 
-### 17A Admin: xác nhận đơn, chỉ trừ kho nếu đủ tồn
+### 17A/25 Admin: xác nhận đơn; email chủ đơn được gửi sau response nếu switch bật
 # @name csrfOrderConfirm
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -990,7 +996,7 @@ X-CSRF-Token: {{csrfOrderConfirm.response.body.data.csrf_token}}
 
 {}
 
-### 17A Admin: hoàn tất đơn đã xác nhận
+### 17A/25 Admin: hoàn tất; email mặc định tắt, cấu hình order_notifications.completed
 # @name csrfOrderComplete
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -1000,7 +1006,7 @@ X-CSRF-Token: {{csrfOrderComplete.response.body.data.csrf_token}}
 
 {}
 
-### 17A Admin: hủy đơn; nếu đã xác nhận thì hoàn kho đúng lô
+### 17A/25 Admin: hủy đơn; hoàn kho đúng lô và gửi email chủ đơn sau response
 # @name csrfOrderCancel
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -1011,6 +1017,9 @@ X-CSRF-Token: {{csrfOrderCancel.response.body.data.csrf_token}}
 {
   "ly_do": "{{orderCancelReason}}"
 }
+
+# MAIL_DRIVER=log ghi thư thử vào backend/storage/mail_outbox/.
+# Email chỉ gửi sau thao tác thành công; bật/tắt từng sự kiện trong backend/config/business.php.
 
 ### 16C Admin: danh sách đánh giá, bộ lọc có thể để trống
 GET http://localhost/monsmokee/backend/public/api/admin/reviews?page=1&per_page=20&san_pham_id={{reviewProductId}}&so_sao={{reviewStarFilter}}&trang_thai_hien_thi={{reviewVisibilityFilter}}

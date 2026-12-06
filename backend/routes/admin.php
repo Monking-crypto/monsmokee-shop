@@ -48,7 +48,8 @@ $promotionAdminController = new App\Controllers\Admin\PromotionAdminController(
 );
 $deliveryAreaAdminController = new App\Controllers\Admin\DeliveryAreaAdminController($adminDatabase);
 $orderAdminController = new App\Controllers\Admin\OrderAdminController(
-    new App\Services\OrderAdminService($adminDatabase, $adminBusinessConfig)
+    new App\Services\OrderAdminService($adminDatabase, $adminBusinessConfig),
+    new App\Services\OrderNotificationService($adminDatabase, $adminOtpSender, $adminBusinessConfig)
 );
 $reviewAdminController = new App\Controllers\Admin\ReviewAdminController(
     new App\Services\ReviewService(

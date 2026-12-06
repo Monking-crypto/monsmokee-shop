@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/app/Services/Mail/OtpSenderInterface.php';
+require dirname(__DIR__) . '/app/Services/Mail/OrderNotificationSenderInterface.php';
 require dirname(__DIR__) . '/app/Services/Mail/LogOtpSender.php';
 require dirname(__DIR__) . '/app/Services/Mail/MultiRecipientOtpSender.php';
 

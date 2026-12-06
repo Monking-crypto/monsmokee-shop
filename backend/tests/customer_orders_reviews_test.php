@@ -37,7 +37,10 @@ $pdo = new PDO('sqlite::memory:');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec(
     "CREATE TABLE nguoi_dung (
-        id INTEGER PRIMARY KEY, ho_ten TEXT NOT NULL
+        id INTEGER PRIMARY KEY, vai_tro_id INTEGER NOT NULL, ho_ten TEXT NOT NULL
+     );
+     CREATE TABLE vai_tro (
+        id INTEGER PRIMARY KEY, ten_vai_tro TEXT NOT NULL
      );
      CREATE TABLE danh_muc (
         id INTEGER PRIMARY KEY, trang_thai INTEGER NOT NULL
@@ -87,8 +90,9 @@ $pdo->exec(
      );"
 );
 $pdo->exec(
-    "INSERT INTO nguoi_dung VALUES
-        (1, 'Khách Một'), (2, 'Khách Hai'), (3, 'Khách Ba'), (9, 'Admin Kiểm thử');
+    "INSERT INTO vai_tro VALUES (1, 'Customer'), (2, 'Admin');
+     INSERT INTO nguoi_dung VALUES
+        (1, 1, 'Khách Một'), (2, 1, 'Khách Hai'), (3, 1, 'Khách Ba'), (9, 2, 'Admin Kiểm thử');
      INSERT INTO danh_muc VALUES (1, 1);
      INSERT INTO san_pham VALUES
         (1, 1, 'Sản phẩm Một', 1), (2, 1, 'Sản phẩm Hai', 1),
@@ -134,7 +138,15 @@ $pdo->exec(
          '2026-01-10 10:00:00', '2026-01-10 10:05:00', '2026-01-10 12:00:00'),
         (11, 'TEST-ORDER-C1-4', 1, 'Khách Một', '0900000001', 'GIAO_HANG', 'COD', 'DANG_GIAO',
          'Địa chỉ thử', 'Tỉnh thử', 'Quận thử', 'Phường thử', 100000, 0, 0, 100000, 1,
-         '2026-01-11 10:00:00', '2026-01-11 10:05:00', NULL);
+         '2026-01-11 10:00:00', '2026-01-11 10:05:00', NULL),
+        (12, 'TEST-ORDER-SYSTEM-CANCEL', 1, 'Khách Một', '0900000001', 'GIAO_HANG', 'COD', 'DA_HUY',
+         'Địa chỉ thử', 'Tỉnh thử', 'Quận thử', 'Phường thử', 100000, 0, 0, 100000, 0,
+         '2026-01-12 10:00:00', NULL, NULL),
+        (13, 'TEST-ORDER-STORE-CANCEL', 1, 'Khách Một', '0900000001', 'GIAO_HANG', 'COD', 'DA_HUY',
+         'Địa chỉ thử', 'Tỉnh thử', 'Quận thử', 'Phường thử', 100000, 0, 0, 100000, 0,
+         '2026-01-13 10:00:00', NULL, NULL);
+     UPDATE don_hang SET ly_do_huy = 'Tự động hủy do quá hạn nhận hàng', ngay_huy = '2026-01-12 12:00:00' WHERE id = 12;
+     UPDATE don_hang SET ly_do_huy = 'Cửa hàng tạm ngừng phục vụ', ngay_huy = '2026-01-13 12:00:00' WHERE id = 13;
      INSERT INTO chi_tiet_don_hang
         (don_hang_id, san_pham_id, ten_san_pham_luc_dat, don_vi_tinh_luc_dat,
          so_luong, gia_goc, phan_tram_giam, gia_chot, thanh_tien) VALUES
@@ -151,7 +163,9 @@ $pdo->exec(
         (11, 6, 'Sản phẩm Sáu', 'cái', 1, 100000, 0, 100000, 100000);
      INSERT INTO lich_su_don_hang
         (don_hang_id, trang_thai_cu, trang_thai_moi, nguoi_dung_id, ghi_chu) VALUES
-        (1, 'CHO_XU_LY', 'THANH_CONG', 9, 'Admin xác nhận kiểm thử');"
+        (1, 'CHO_XU_LY', 'THANH_CONG', 9, 'Admin xác nhận kiểm thử'),
+        (12, 'CHO_LAY_HANG', 'DA_HUY', NULL, 'Tự động hủy do quá hạn nhận hàng'),
+        (13, 'CHO_XU_LY', 'DA_HUY', 9, 'Cửa hàng tạm ngừng phục vụ');"
 );
 
 $business = [
@@ -211,8 +225,19 @@ $assert($results['unauthenticated'] === 401, 'Unauthenticated customer order rou
 $_SESSION = ['user_id' => 1, 'user_role' => 'Customer'];
 [$listStatus, $listResponse] = $dispatch('GET', '/api/orders');
 $orders = $listResponse['data']['orders'] ?? [];
-$assert($listStatus === 200 && count($orders) === 4, 'Customer order list must contain only that customer\'s four orders');
+$assert($listStatus === 200 && count($orders) === 6, 'Customer order list must contain only that customer\'s six orders');
 $assert(!in_array(3, array_column($orders, 'id'), true), 'Customer order list must not include another customer\'s order');
+$storeCancelledFromList = array_values(array_filter(
+    $orders,
+    static fn(array $order): bool => (int) $order['id'] === 13
+))[0] ?? [];
+$assert(
+    ($storeCancelledFromList['ly_do_huy'] ?? null) === 'Cửa hàng tạm ngừng phục vụ'
+        && ($storeCancelledFromList['nguoi_huy_loai'] ?? null) === 'CUA_HANG'
+        && ($storeCancelledFromList['lich_su'][0]['nguoi_thuc_hien_loai'] ?? null) === 'CUA_HANG'
+        && !array_key_exists('nguoi_dung_id', $storeCancelledFromList['lich_su'][0] ?? []),
+    'Customer order list must include cancellation details and sanitized status history'
+);
 $results['list_mine_only'] = $listStatus;
 
 [$foreignStatus, $foreignResponse] = $dispatch('GET', '/api/orders/3');
@@ -227,10 +252,37 @@ $assert(
     $detailStatus === 200
         && ($detail['items'][0]['gia_ban_hieu_luc'] ?? null) === 50000
         && ($detail['summary']['tong_thanh_toan'] ?? null) === 100000
-        && count($detail['lich_su'] ?? []) === 1,
+        && count($detail['lich_su'] ?? []) === 1
+        && ($detail['lich_su'][0]['nguoi_thuc_hien_loai'] ?? null) === 'CUA_HANG'
+        && !array_key_exists('nguoi_dung_id', $detail['lich_su'][0])
+        && !array_key_exists('nguoi_thuc_hien', $detail['lich_su'][0])
+        && array_key_exists('ly_do_huy', $detail)
+        && $detail['ly_do_huy'] === null
+        && array_key_exists('thoi_diem_huy', $detail)
+        && $detail['thoi_diem_huy'] === null
+        && array_key_exists('nguoi_huy_loai', $detail)
+        && $detail['nguoi_huy_loai'] === null,
     'Customer order detail must return price snapshots and status history'
 );
 $results['order_detail'] = $detailStatus;
+
+[$storeCancelledStatus, $storeCancelledResponse] = $dispatch('GET', '/api/orders/13');
+$storeCancelledOrder = $storeCancelledResponse['data']['order'] ?? [];
+$assert(
+    $storeCancelledStatus === 200
+        && ($storeCancelledOrder['ly_do_huy'] ?? null) === 'Cửa hàng tạm ngừng phục vụ'
+        && ($storeCancelledOrder['thoi_diem_huy'] ?? null) === '2026-01-13 12:00:00'
+        && ($storeCancelledOrder['nguoi_huy_loai'] ?? null) === 'CUA_HANG',
+    'Customer must see store cancellation reason, time, and generic actor type'
+);
+[$systemCancelledStatus, $systemCancelledResponse] = $dispatch('GET', '/api/orders/12');
+$systemCancelledOrder = $systemCancelledResponse['data']['order'] ?? [];
+$assert(
+    $systemCancelledStatus === 200
+        && ($systemCancelledOrder['ly_do_huy'] ?? null) === 'Tự động hủy do quá hạn nhận hàng'
+        && ($systemCancelledOrder['nguoi_huy_loai'] ?? null) === 'HE_THONG',
+    'System cancellation must show the default reason and hide system actor identifiers'
+);
 
 [$missingCsrf] = $dispatch('PATCH', '/api/orders/2/cancel', [], null);
 $assert($missingCsrf === 403, 'Customer order cancellation without CSRF must return 403');
@@ -244,6 +296,15 @@ $assert(
         . $cancelStatus . ' ' . json_encode($cancelResponse)
 );
 $results['cancel_pending'] = $cancelStatus;
+[$customerCancelledStatus, $customerCancelledResponse] = $dispatch('GET', '/api/orders/2');
+$customerCancelledOrder = $customerCancelledResponse['data']['order'] ?? [];
+$assert(
+    $customerCancelledStatus === 200
+        && ($customerCancelledOrder['ly_do_huy'] ?? null) === 'Đổi kế hoạch'
+        && ($customerCancelledOrder['thoi_diem_huy'] ?? null) !== null
+        && ($customerCancelledOrder['nguoi_huy_loai'] ?? null) === 'KHACH',
+    'Customer cancellation must expose its reason/time with actor type KHACH'
+);
 [$repeatCancel, $repeatResponse] = $dispatch('PATCH', '/api/orders/2/cancel');
 $assert(
     $repeatCancel === 409

@@ -12,6 +12,7 @@ require_once $autoload;
 require_once $backendRoot . '/core/Env.php';
 require_once $backendRoot . '/core/Logger.php';
 require_once $backendRoot . '/app/Services/Mail/OtpSenderInterface.php';
+require_once $backendRoot . '/app/Services/Mail/OrderNotificationSenderInterface.php';
 require_once $backendRoot . '/app/Services/Mail/EmailOtpSender.php';
 
 $recipient = $argv[1] ?? '';

@@ -36,6 +36,35 @@ final class StockQuery
         ) ' . $stockAlias . ' ON ' . $stockAlias . '.san_pham_id = ' . $productAlias . '.id';
     }
 
+    public static function lotSummaryJoin(
+        string $productAlias = 's',
+        string $summaryAlias = 'stock_lot_summary'
+    ): string {
+        return 'LEFT JOIN (
+            SELECT stock_batch.san_pham_id,
+                   SUM(CASE
+                       WHEN stock_batch.han_su_dung IS NOT NULL
+                        AND stock_batch.han_su_dung < ?
+                       THEN stock_batch.so_luong_con ELSE 0
+                   END) AS so_luong_het_han,
+                   COUNT(*) AS so_lo
+            FROM lo_hang stock_batch
+            WHERE stock_batch.so_luong_con > 0
+              AND (
+                  stock_batch.chi_tiet_phieu_nhap_id IS NULL
+                  OR EXISTS (
+                      SELECT 1
+                      FROM chi_tiet_phieu_nhap stock_detail
+                      JOIN phieu_nhap_kho stock_receipt
+                        ON stock_receipt.id = stock_detail.phieu_nhap_id
+                      WHERE stock_detail.id = stock_batch.chi_tiet_phieu_nhap_id
+                        AND stock_receipt.trang_thai = \'HOAN_THANH\'
+                  )
+              )
+            GROUP BY stock_batch.san_pham_id
+        ) ' . $summaryAlias . ' ON ' . $summaryAlias . '.san_pham_id = ' . $productAlias . '.id';
+    }
+
     public static function quantities(PDO $pdo, array $productIds, string $today): array
     {
         $productIds = array_values(array_unique(array_filter(

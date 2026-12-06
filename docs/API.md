@@ -1027,16 +1027,22 @@ Ví dụ lỗi `409`:
 
 ## 23. Quản lý sản phẩm Admin
 
-Các API yêu cầu Admin đã xác thực OTP, cookie session và CSRF cho `POST`, `PUT`, `PATCH`, `DELETE`; mọi response API Admin dùng `Cache-Control: no-store`. Contract sản phẩm dùng `ten`, `danh_muc_id`, `gia`, `don_vi_tinh`, `mo_ta`, `anh`; tạo/sửa còn có thể nhận `muc_ton_toi_thieu` là số nguyên JSON từ `0` đến `2147483647`. Nếu bỏ qua khi tạo, giá trị mặc định lấy từ `business.php`; khi sửa, bỏ qua thì giữ nguyên. `gia` phải là JSON number nguyên dương (không nhận chuỗi hay số thập phân), tối đa `999999999` VND; response trả số nguyên để frontend tự định dạng. Response ảnh có `anh` (800×800) và `anh_thumb` (400×400). Nội dung HTML bị loại bỏ trước khi lưu. Trường tồn kho, ngày sản xuất, hạn sử dụng và trạng thái không nhận từ payload cập nhật; sản phẩm mới bắt đầu với tồn kho `0`. API từ chối các trường cũ `ten_san_pham`, `gia_ban`, `hinh_anh`, `nhom_con`, `huong_vi`, `dong_goi`; nếu các cột nhóm con/hương vị/đóng gói tồn tại trong CSDL thì không dùng/xóa dữ liệu đó.
+Các API yêu cầu Admin đã xác thực OTP, cookie session và CSRF cho `POST`, `PUT`, `PATCH`, `DELETE`; mọi response API Admin dùng `Cache-Control: no-store`. Contract sản phẩm dùng `ten`, `danh_muc_id`, `gia`, `don_vi_tinh`, `mo_ta`, `anh`; tạo/sửa còn có thể nhận `muc_ton_toi_thieu` là số nguyên JSON từ `0` đến `2147483647`. Nếu bỏ qua khi tạo, giá trị mặc định lấy từ `business.php`; khi sửa, bỏ qua thì giữ nguyên. `gia` phải là JSON number nguyên dương (không nhận chuỗi hay số thập phân), tối đa `999999999` VND; response trả số nguyên để frontend tự định dạng. Response ảnh có `anh` (800×800) và `anh_thumb` (400×400). Nội dung HTML bị loại bỏ trước khi lưu. Khi tạo, `so_luong_ton` tùy chọn (số nguyên JSON từ 0 đến 2147483647), mặc định 0; nếu lớn hơn 0 thì bắt buộc gửi `ngay_san_xuat` và `han_su_dung` hợp lệ. Tồn ban đầu được tạo thành phiếu nhập, chi tiết, lô và lịch sử kho trong cùng transaction. Khi sửa, không cho gửi `so_luong_ton`; dùng API Nhập kho hoặc Điều chỉnh tồn. Trạng thái không nhận từ payload cập nhật. API từ chối các trường cũ `ten_san_pham`, `gia_ban`, `hinh_anh`, `nhom_con`, `huong_vi`, `dong_goi`; nếu các cột nhóm con/hương vị/đóng gói tồn tại trong CSDL thì không dùng/xóa dữ liệu đó.
 
 ### `GET /api/admin/products`
 
 **Query tùy chọn:** `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50), `q`, `category_id`, `trang_thai` (`0` hoặc `1`). Không lọc trạng thái thì trả cả sản phẩm đang bán và đang ẩn.
-**Response — 200:** `data.products` kèm `data.pagination`; mỗi sản phẩm có `id`, `danh_muc_id`, `ten_danh_muc`, `ten`, `gia` (JSON integer), `don_vi_tinh`, `mo_ta`, `anh`, `anh_thumb` (có thể `null` nếu ảnh được lưu nguyên bản khi GD chưa bật), `so_luong_ton`, `muc_ton_toi_thieu`, `trang_thai`. Chi tiết Admin bổ sung lô và hạn sử dụng.
+**Response — 200:** `data.products` kèm `data.pagination`; mỗi sản phẩm có `id`, `danh_muc_id`, `ten_danh_muc`, `ten`, `gia` (JSON integer), `don_vi_tinh`, `mo_ta`, `anh`, `anh_thumb` (có thể `null` nếu ảnh được lưu nguyên bản khi GD chưa bật), `so_luong_ton`, `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`, `muc_ton_toi_thieu`, `trang_thai`.
+
+Các field tồn kho cho giao diện Admin:
+- `so_luong_ton`: giữ tương thích, bằng `so_luong_kha_dung`, không đọc từ cột tồn cũ.
+- `so_luong_kha_dung`: tổng lượng còn lại trong các lô hợp lệ chưa hết hạn, dùng cùng điều kiện `StockQuery` như API khách/FEFO.
+- `so_luong_het_han`: tổng `so_luong_con` của các lô hợp lệ đã hết hạn; không cộng vào lượng bán được.
+- `so_lo`: số lô hợp lệ còn số lượng dương, gồm cả lô hết hạn.
 
 ### `GET /api/admin/products/{id}`
 
-Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho`, `han_su_dung_gan_nhat` và danh sách `lo_hang` còn tồn có số lượng từng lô; `404` nếu không tồn tại.
+Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho` (bằng `so_luong_kha_dung`), `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`, `han_su_dung_gan_nhat` và danh sách `lo_hang` còn tồn có số lượng từng lô; `404` nếu không tồn tại.
 
 ### `POST /api/admin/products`
 
@@ -1050,16 +1056,27 @@ Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho`, `han_su
   "don_vi_tinh": "gói",
   "mo_ta": "Mô tả sản phẩm",
   "anh": null,
-  "muc_ton_toi_thieu": 5
+  "muc_ton_toi_thieu": 5,
+  "so_luong_ton": 0
 }
 ```
 
-`muc_ton_toi_thieu` tùy chọn; nếu bỏ qua sẽ dùng `stock.low_stock_threshold_default` trong `backend/config/business.php`.
+`muc_ton_toi_thieu` tùy chọn; nếu bỏ qua sẽ dùng `stock.low_stock_threshold_default` trong `backend/config/business.php`. `so_luong_ton` tùy chọn; mặc định 0 và không tạo phiếu/lô. Nếu nhập số dương, body phải kèm ngày lô:
+
+```json
+{
+  "so_luong_ton": 12,
+  "ngay_san_xuat": "2026-11-01",
+  "han_su_dung": "2027-11-01"
+}
+```
+
+Ngày sản xuất không được ở tương lai; hạn sử dụng phải sau ngày sản xuất và còn hiệu lực. Thiếu/sai số lượng hoặc ngày trả `422`. Sản phẩm, phiếu nhập tồn đầu kỳ, dòng phiếu, lô và lịch sử kho được lưu atomically; tồn khả dụng và cột tồn bản sao được đồng bộ. `so_luong_ton: 0` không cần ngày và không tạo phiếu/lô.
 **Response — 201:** `{"success":true,"message":"Đã tạo sản phẩm","data":{"id":25},"errors":null}`
 
 ### `PUT /api/admin/products/{id}`
 
-Nhận các trường dữ liệu giống API tạo sản phẩm; `muc_ton_toi_thieu` tùy chọn, nếu bỏ qua thì giữ nguyên. Không thay đổi tồn kho hoặc ngày sản xuất/hạn sử dụng.
+Nhận các trường dữ liệu sản phẩm như API tạo; `muc_ton_toi_thieu` tùy chọn, nếu bỏ qua thì giữ nguyên. `so_luong_ton` không được nhận khi sửa; nếu có, trả `422` hướng dẫn dùng Nhập kho hoặc Điều chỉnh tồn. Không thay đổi tồn kho hoặc ngày sản xuất/hạn sử dụng.
 **Response — 200:** `{"success":true,"message":"Đã cập nhật sản phẩm","data":{"id":25},"errors":null}`
 
 ### `PUT /api/admin/products/{id}/cross-sell`
@@ -1397,7 +1414,7 @@ Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ thường và c
 
 Lỗi chung: `422` dữ liệu/mật khẩu không hợp lệ; `401` chưa đăng nhập hoặc Admin đang chờ OTP; `403` Customer gọi route Admin hoặc CSRF sai; `429` vượt giới hạn mật khẩu hiện tại.
 
-## 28. Admin xử lý đơn hàng và xuất kho
+## 28. Admin xử lý đơn hàng, xuất kho và thông báo (Bước 17A, 25)
 
 Tất cả route dưới đây yêu cầu Admin đã xác thực OTP; các route `PATCH` cần CSRF header. Mọi thay đổi trạng thái và kho được thực hiện trong transaction, lỗi SQL không được trả ra response.
 
@@ -1426,9 +1443,13 @@ Body rỗng. Chỉ xác nhận đơn `CHO_XU_LY`. Trong một transaction khóa 
 
 Thành công `200`. Thiếu tồn trả `409`, `errors.code = INSUFFICIENT_STOCK`, `errors.san_pham_thieu` là danh sách `{san_pham_id, ten_san_pham, can, con}`; toàn bộ giao dịch rollback. Xác nhận lặp hoặc trạng thái không hợp lệ trả `409`, `errors.code = ORDER_INVALID_TRANSITION` và `trang_thai_hien_tai`. Không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
 
+Khi xác nhận thành công, email trạng thái được gửi tới email tài khoản của chủ đơn sau khi response đã gửi và transaction đã commit. Nếu gửi email lỗi, thao tác xác nhận vẫn thành công; lỗi chỉ được ghi log an toàn.
+
 ### `PATCH /api/admin/orders/{id}/complete`
 
 Body rỗng. Chỉ đơn đã xác nhận (`DANG_GIAO` hoặc `CHO_LAY_HANG`) mới hoàn tất; cập nhật `ngay_hoan_thanh`, người xử lý và lịch sử. Thành công `200`; trạng thái khác trả `409 ORDER_INVALID_TRANSITION`.
+
+Email hoàn tất mặc định tắt; có thể bật/tắt riêng bằng `order_notifications.completed` trong `backend/config/business.php`.
 
 ### `PATCH /api/admin/orders/{id}/cancel`
 
@@ -1440,21 +1461,25 @@ Body:
 
 Lý do sau trim bắt buộc, tối đa 255 ký tự; thiếu/sai trả `422` với `errors.ly_do`. Đơn `THANH_CONG` hoặc `DA_HUY` không hủy lại được (`409 ORDER_INVALID_TRANSITION`). Nếu kho đã trừ, API khóa và hoàn đúng từng lô theo `don_hang_lo_hang`, cập nhật tồn sản phẩm, ghi lịch sử kho `HUY_DON` và lịch sử đơn trong cùng transaction. Thành công `200`; không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
 
+Sau khi hủy thành công và response đã được gửi, email tiếng Việt gồm mã đơn, trạng thái, lý do, các dòng hàng, tổng thanh toán và thông tin cửa hàng được gửi tới email tài khoản của chủ đơn. Lý do được escape trong HTML email. Lỗi email không đổi response thành công; request bị từ chối không gửi email.
+
 ### Tự hủy Click & Collect
 
-`php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.
+`php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Sau khi từng đơn commit, script gửi email cho chủ đơn; lỗi gửi chỉ ghi log và không ngăn xử lý các đơn tiếp theo. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.
 
-## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C)
+Thông báo email có công tắc riêng trong `backend/config/business.php` tại `order_notifications`: `customer_cancelled`, `store_cancelled`, `automatic_cancelled`, `confirmed` mặc định bật; `completed` mặc định tắt. Sender dùng `MAIL_DRIVER` hiện có (`smtp` hoặc `log`); với `log`, thư được ghi vào `backend/storage/mail_outbox/`. Không có email gửi lại khi thao tác thất bại hoặc hủy lặp.
+
+## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C, 25)
 
 Các API đơn hàng yêu cầu Customer đã đăng nhập; API ghi yêu cầu `X-CSRF-Token`. Khách chỉ truy cập đơn có `user_id` của chính phiên hiện hành.
 
 ### `GET /api/orders`
 
-Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
+Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. Mỗi đơn giữ nguyên các field cũ và bổ sung `ly_do_huy`, `thoi_diem_huy`, `nguoi_huy_loai` cùng `lich_su` (trạng thái cũ/mới, ghi chú, thời điểm và `nguoi_thuc_hien_loai`); với đơn chưa hủy, ba field hủy là `null`. `nguoi_huy_loai` chỉ có thể là `KHACH`, `CUA_HANG`, `HE_THONG`; không trả ID hay tên Admin. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
 
 ### `GET /api/orders/{id}`
 
-Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
+Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Bổ sung `ly_do_huy`, `thoi_diem_huy` (thời điểm hủy, đồng bộ với `ngay_huy`) và `nguoi_huy_loai` với ba giá trị `KHACH`, `CUA_HANG`, `HE_THONG`; lịch sử mỗi bước có ghi chú và `nguoi_thuc_hien_loai`, không có ID/tên người thực hiện. Đơn tự hủy hiển thị lý do mặc định `Tự động hủy do quá hạn nhận hàng`. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
 
 ### `PATCH /api/orders/{id}/cancel`
 
@@ -1464,7 +1489,7 @@ Body tùy chọn:
 {"ly_do": "Lý do kiểm thử"}
 ```
 
-Chỉ đơn đang `CHO_XU_LY` và chưa trừ kho mới hủy được; lý do nếu gửi phải là chuỗi tối đa 255 ký tự sau khi loại thẻ HTML. Hủy ghi `DA_HUY` và lịch sử trong transaction, không thay đổi tồn kho. Khóa cùng dòng đơn bằng `SELECT ... FOR UPDATE` như luồng Admin 17A, vì vậy nếu Admin xác nhận trước thì request hủy nhận `409 ORDER_INVALID_TRANSITION`, kèm `trang_thai_hien_tai`; nếu khách hủy trước thì Admin không thể xác nhận đơn đã hủy. Lỗi trạng thái nhắc khách liên hệ cửa hàng, không hard-code hotline. Hủy lặp hoặc đơn đã xác nhận/hoàn tất trả `409`; đơn ngoài quyền sở hữu trả `404 ORDER_NOT_FOUND`.
+Chỉ đơn đang `CHO_XU_LY` và chưa trừ kho mới hủy được; lý do nếu gửi phải là chuỗi tối đa 255 ký tự sau khi loại thẻ HTML. Hủy ghi `DA_HUY` và lịch sử trong transaction, không thay đổi tồn kho. Khóa cùng dòng đơn bằng `SELECT ... FOR UPDATE` như luồng Admin 17A, vì vậy nếu Admin xác nhận trước thì request hủy nhận `409 ORDER_INVALID_TRANSITION`, kèm `trang_thai_hien_tai`; nếu khách hủy trước thì Admin không thể xác nhận đơn đã hủy. Lỗi trạng thái nhắc khách liên hệ cửa hàng, không hard-code hotline. Hủy lặp hoặc đơn đã xác nhận/hoàn tất trả `409`; đơn ngoài quyền sở hữu trả `404 ORDER_NOT_FOUND`. Khi hủy thành công, email xác nhận được gửi sau response tới email của chính chủ đơn; công tắc là `order_notifications.customer_cancelled`.
 
 Không có API cho Customer tự đặt trạng thái khác. `401` chưa đăng nhập, `403` sai CSRF/vai trò, `422` lý do không hợp lệ.
 
