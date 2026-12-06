@@ -313,8 +313,10 @@ Hai endpoint chỉ dành cho Customer đã đăng nhập và đều cần cookie
 Body giao hàng:
 
 ```json
-{"hinh_thuc_nhan":"GIAO_HANG","khu_vuc_id":1}
+{"hinh_thuc_nhan":"GIAO_HANG","khu_vuc_id":1,"kieu_gio_giao":"CANG_SOM"}
 ```
+
+`kieu_gio_giao` nhận `CANG_SOM` hoặc `TRONG_NGAY_HOAC_NGAY_MAI`; nếu bỏ qua mặc định `CANG_SOM`. Giá trị khác trả `422`. Field này chỉ áp dụng cho giao hàng; Click & Collect không lưu lựa chọn giao hàng.
 
 Body Click & Collect:
 
@@ -342,6 +344,7 @@ Response `200` chứa `items` (snapshot tạm thời theo giá hiện tại), `s
       "con_hang": true,
       "canh_bao": null
     }],
+    "kieu_gio_giao": "CANG_SOM",
     "summary": {
       "tam_tinh": 60000,
       "so_tien_duoc_giam": 0,
@@ -367,13 +370,14 @@ Body giao hàng:
   "so_dien_thoai": "{{receiver_phone}}",
   "dia_chi": "Địa chỉ kiểm thử",
   "khu_vuc_id": 1,
+  "kieu_gio_giao": "TRONG_NGAY_HOAC_NGAY_MAI",
   "phuong_thuc_thanh_toan": "COD",
   "ghi_chu": "",
   "tong_tien_ky_vong": 75000
 }
 ```
 
-Body Click & Collect dùng `hinh_thuc_nhan: "CLICK_COLLECT"` và thêm `lich_hen` theo định dạng `YYYY-MM-DDTHH:mm`; lịch hẹn phải là ngày cửa hàng hoạt động, chưa qua và nằm trong một khung giờ nhận hàng. Giờ bắt đầu được tính hợp lệ, giờ kết thúc không bao gồm. `ten_nguoi_nhan`, `so_dien_thoai` (`^0\d{9}$`) và `phuong_thuc_thanh_toan: "COD"` là bắt buộc. Giao hàng yêu cầu thêm `dia_chi` và `khu_vuc_id`. Chỉ các trường này được dùng; mọi trường giá/phí/giảm giá/tổng khác do client gửi đều bị bỏ qua. `tong_tien_ky_vong` là tùy chọn để phát hiện giá đã đổi.
+Body Click & Collect dùng `hinh_thuc_nhan: "CLICK_COLLECT"` và thêm `lich_hen` theo định dạng `YYYY-MM-DDTHH:mm`; lịch hẹn phải là ngày cửa hàng hoạt động, chưa qua và nằm trong một khung giờ nhận hàng. Giờ bắt đầu được tính hợp lệ, giờ kết thúc không bao gồm. `ten_nguoi_nhan`, `so_dien_thoai` (`^0\d{9}$`) và `phuong_thuc_thanh_toan: "COD"` là bắt buộc. Giao hàng yêu cầu thêm `dia_chi` và `khu_vuc_id`; `kieu_gio_giao` tùy chọn, hợp lệ là `CANG_SOM` hoặc `TRONG_NGAY_HOAC_NGAY_MAI`, mặc định `CANG_SOM`. Với Click & Collect, field giao hàng bị bỏ qua và không thay đổi luồng lịch hẹn nhận hàng. Chỉ các trường nghiệp vụ này được dùng; mọi trường giá/phí/giảm giá/tổng khác do client gửi đều bị bỏ qua. `tong_tien_ky_vong` là tùy chọn để phát hiện giá đã đổi.
 
 Header `Idempotency-Key` tùy chọn, 1–128 ký tự chữ/số hoặc `._:-`; cùng user và key trong 10 phút sẽ trả đơn đã tạo trước đó thay vì tạo đơn mới. Khi đặt thành công, API khóa giỏ và sản phẩm trong transaction, kiểm tra trạng thái/tồn kho, lưu snapshot dòng hàng và địa chỉ, ghi lịch sử `CHO_XU_LY`, không trừ kho, rồi xóa giỏ trong cùng transaction. Lỗi giữa chừng rollback toàn bộ.
 
@@ -401,6 +405,10 @@ Response thành công lần đầu là `201` với `data.order` và `data.idempo
         "khoang_cach_km": 2.6
       },
       "lich_hen": null,
+      "kieu_gio_giao": "TRONG_NGAY_HOAC_NGAY_MAI",
+      "gio_giao_du_kien_tu": null,
+      "gio_giao_du_kien_den": null,
+      "ghi_chu_giao": null,
       "items": [{
         "san_pham_id": 1,
         "ten": "Tên sản phẩm",
@@ -1190,7 +1198,7 @@ Trả lô còn hàng, sắp theo hạn sử dụng gần nhất. Query tùy ch�
 
 ### `GET /api/admin/stock-history`
 
-Query tùy chọn `product_id`, `page`, `per_page` (tối đa 50). Trả loại giao dịch, số lượng thay đổi có dấu, tồn sau giao dịch, tham chiếu, người thực hiện và thời gian. `pagination.total` là số bản ghi lịch sử, không phải tổng số lượng tồn; tồn khả dụng hiện tại được tính từ lô hợp lệ. Tổng biến động lịch sử có thể khác tồn khả dụng hiện tại do lô hết hạn hoặc phiếu nhập không còn hợp lệ.
+Query tùy chọn `product_id`, `page`, `per_page` (tối đa 50). Mỗi dòng `data.history[]` trả `ma_phieu` (mã phiếu nhập liên quan, `null` nếu không gắn phiếu), `loai_giao_dich`, số lượng thay đổi có dấu, tồn sau giao dịch, tham chiếu, người thực hiện và thời gian. Phiếu tồn đầu kỳ, gồm `PNOPEN013` và phiếu tạo khi thêm sản phẩm có tồn ban đầu, dùng loại riêng `TON_DAU_KY`; các loại cũ `NHAP_KHO`, `BAN_HANG`, `HUY_DON`, `DIEU_CHINH` vẫn được giữ. Migration 014 thêm loại này an toàn và phân loại lại các bản ghi tồn đầu kỳ cũ. `pagination.total` là số bản ghi lịch sử, không phải tổng số lượng tồn; tồn khả dụng hiện tại được tính từ lô hợp lệ. Tổng biến động lịch sử có thể khác tồn khả dụng hiện tại do lô hết hạn hoặc phiếu nhập không còn hợp lệ.
 
 ### Chi tiết sản phẩm Admin
 
@@ -1414,7 +1422,7 @@ Mật khẩu mới phải có ít nhất 8 ký tự, gồm chữ thường và c
 
 Lỗi chung: `422` dữ liệu/mật khẩu không hợp lệ; `401` chưa đăng nhập hoặc Admin đang chờ OTP; `403` Customer gọi route Admin hoặc CSRF sai; `429` vượt giới hạn mật khẩu hiện tại.
 
-## 28. Admin xử lý đơn hàng, xuất kho và thông báo (Bước 17A, 25)
+## 28. Admin xử lý đơn hàng, xuất kho và thông báo (Bước 17A, 25–27)
 
 Tất cả route dưới đây yêu cầu Admin đã xác thực OTP; các route `PATCH` cần CSRF header. Mọi thay đổi trạng thái và kho được thực hiện trong transaction, lỗi SQL không được trả ra response.
 
@@ -1431,7 +1439,7 @@ Trả `data.orders` và `data.pagination`. Tham số lọc không hợp lệ tr�
 
 ### `GET /api/admin/orders/{id}`
 
-Trả `data.order`: thông tin khách và người nhận, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, các dòng hàng với giá snapshot, giảm giá/phí ship/tổng, phương thức thanh toán, lịch sử trạng thái và các lô/số lượng đã phân bổ khi xuất kho. Đơn không tồn tại trả `404`, `errors.code = ORDER_NOT_FOUND`.
+Trả `data.order`: `hinh_thuc_nhan` (`GIAO_HANG` hoặc `CLICK_COLLECT`), `gio_hen_lay`, `kieu_gio_giao`, `gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`, thông tin khách và người nhận, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, các dòng hàng với giá snapshot, giảm giá/phí ship/tổng, phương thức thanh toán, lịch sử trạng thái và các lô/số lượng đã phân bổ khi xuất kho. Đơn Click & Collect giữ `gio_hen_lay`, không dùng khung giờ giao; đơn giao hàng trả `gio_hen_lay: null`. Khung giờ giao trước xác nhận là `null`. Với giao hàng, `dia_chi_nhan.chi_tiet` là địa chỉ chi tiết nguyên bản, còn `phuong_xa`, `quan_huyen`, `tinh` là snapshot riêng; backend không ghép các trường này vào `chi_tiet`. Đơn không tồn tại trả `404`, `errors.code = ORDER_NOT_FOUND`.
 
 ### `GET /api/admin/orders/summary`
 
@@ -1439,7 +1447,19 @@ Trả số đơn theo từng trạng thái và tổng thanh toán các đơn `TH
 
 ### `PATCH /api/admin/orders/{id}/confirm`
 
-Body rỗng. Chỉ xác nhận đơn `CHO_XU_LY`. Trong một transaction khóa đơn, sản phẩm và lô; bỏ qua lô đã hết hạn, trừ FEFO theo hạn gần nhất trước, ghi `don_hang_lo_hang`, lịch sử kho `BAN_HANG`, lịch sử đơn và thời điểm/người xác nhận. Giao hàng chuyển sang `DANG_GIAO`, Click & Collect chuyển sang `CHO_LAY_HANG`. Tồn kho chỉ bị trừ tại bước này.
+Với đơn Giao hàng, body bắt buộc có khung giờ:
+
+```json
+{
+  "gio_giao_du_kien_tu": "2026-12-07T09:00",
+  "gio_giao_du_kien_den": "2026-12-07T11:00",
+  "ghi_chu_giao": "Gọi trước khi giao"
+}
+```
+
+Giờ dùng `YYYY-MM-DDTHH:mm` theo `Asia/Ho_Chi_Minh`. Bắt đầu không cũ hơn hiện tại quá `delivery_window.start_past_tolerance_seconds`; kết thúc sau bắt đầu; thời lượng tối đa lấy từ `delivery_window.max_duration_hours`; cả hai mốc phải cùng ngày hôm nay hoặc ngày mai theo `delivery_window.days_ahead` và nằm trọn trong một khung `store.click_collect_windows` (không vắt qua giờ nghỉ). Ghi chú tùy chọn, tối đa 255 ký tự sau khi loại HTML. Thiếu một trong hai mốc trả `422 DELIVERY_WINDOW_REQUIRED`; sai định dạng/thời gian trả `422 INVALID_DELIVERY_WINDOW`.
+
+Với Click & Collect, khung giờ giao không áp dụng: các field này bị bỏ qua, giữ `gio_hen_lay` và luồng nhận hàng cũ. Chỉ xác nhận đơn `CHO_XU_LY`. Trong một transaction khóa đơn, sản phẩm và lô; kiểm tra/lưu khung giờ trước khi trừ FEFO, bỏ qua lô đã hết hạn, ghi `don_hang_lo_hang`, lịch sử kho `BAN_HANG`, lịch sử đơn và thời điểm/người xác nhận. Lỗi khung giờ rollback toàn bộ, không trừ kho. Giao hàng chuyển sang `DANG_GIAO`, Click & Collect chuyển sang `CHO_LAY_HANG`. Tồn kho chỉ bị trừ tại bước này.
 
 Thành công `200`. Thiếu tồn trả `409`, `errors.code = INSUFFICIENT_STOCK`, `errors.san_pham_thieu` là danh sách `{san_pham_id, ten_san_pham, can, con}`; toàn bộ giao dịch rollback. Xác nhận lặp hoặc trạng thái không hợp lệ trả `409`, `errors.code = ORDER_INVALID_TRANSITION` và `trang_thai_hien_tai`. Không tìm thấy đơn trả `404 ORDER_NOT_FOUND`.
 
@@ -1449,7 +1469,11 @@ Khi xác nhận thành công, email trạng thái được gửi tới email tà
 
 Body rỗng. Chỉ đơn đã xác nhận (`DANG_GIAO` hoặc `CHO_LAY_HANG`) mới hoàn tất; cập nhật `ngay_hoan_thanh`, người xử lý và lịch sử. Thành công `200`; trạng thái khác trả `409 ORDER_INVALID_TRANSITION`.
 
-Email hoàn tất mặc định tắt; có thể bật/tắt riêng bằng `order_notifications.completed` trong `backend/config/business.php`.
+Email hoàn tất mặc định tắt; có thể bật/tắt riêng bằng `order_notifications.completed` trong `backend/config/business.php`. Email xác nhận giao hàng gồm khung giờ dự kiến và ghi chú giao (nếu có); Click & Collect không có phần lịch giao.
+
+### `PATCH /api/admin/orders/{id}/delivery-window`
+
+Body dùng ba field như xác nhận (`gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`) và cùng quy tắc kiểm tra thời gian. Chỉ đơn Giao hàng đã xác nhận, đang `DANG_GIAO` và chưa hoàn tất/hủy mới sửa được; đơn Click & Collect hoặc trạng thái không hợp lệ trả `409 ORDER_INVALID_TRANSITION`. Cập nhật và lịch sử đơn được ghi trong transaction. Thành công `200`; gửi email cập nhật giờ giao sau response/commit, lỗi mail chỉ ghi log. Công tắc `order_notifications.delivery_window_updated` mặc định bật. `401` chưa xác thực Admin, `403` CSRF sai, `404 ORDER_NOT_FOUND`, `422 DELIVERY_WINDOW_REQUIRED` hoặc `422 INVALID_DELIVERY_WINDOW`.
 
 ### `PATCH /api/admin/orders/{id}/cancel`
 
@@ -1467,7 +1491,7 @@ Sau khi hủy thành công và response đã được gửi, email tiếng Việ
 
 `php backend/scripts/auto_cancel_click_collect.php --dry-run` chỉ đếm đơn Click & Collect đã quá 48 giờ kể từ lịch hẹn. Bỏ `--dry-run` để hủy các đơn còn chờ (`CHO_XU_LY`/`CHO_LAY_HANG`); nếu đã xuất kho, script hoàn về đúng các lô. Lý do được lưu là `Tự động hủy do quá hạn nhận hàng`. Sau khi từng đơn commit, script gửi email cho chủ đơn; lỗi gửi chỉ ghi log và không ngăn xử lý các đơn tiếp theo. Chỉ chạy bằng PHP CLI; cấu hình lịch chạy theo giờ trong Windows Task Scheduler theo hướng dẫn tại README.
 
-Thông báo email có công tắc riêng trong `backend/config/business.php` tại `order_notifications`: `customer_cancelled`, `store_cancelled`, `automatic_cancelled`, `confirmed` mặc định bật; `completed` mặc định tắt. Sender dùng `MAIL_DRIVER` hiện có (`smtp` hoặc `log`); với `log`, thư được ghi vào `backend/storage/mail_outbox/`. Không có email gửi lại khi thao tác thất bại hoặc hủy lặp.
+Thông báo email có công tắc riêng trong `backend/config/business.php` tại `order_notifications`: `customer_cancelled`, `store_cancelled`, `automatic_cancelled`, `confirmed`, `delivery_window_updated` mặc định bật; `completed` mặc định tắt. Sender dùng `MAIL_DRIVER` hiện có (`smtp` hoặc `log`); với `log`, thư được ghi vào `backend/storage/mail_outbox/`. Không có email gửi lại khi thao tác thất bại hoặc hủy lặp.
 
 ## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C, 25)
 
@@ -1475,11 +1499,11 @@ Các API đơn hàng yêu cầu Customer đã đăng nhập; API ghi yêu cầu 
 
 ### `GET /api/orders`
 
-Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. Mỗi đơn giữ nguyên các field cũ và bổ sung `ly_do_huy`, `thoi_diem_huy`, `nguoi_huy_loai` cùng `lich_su` (trạng thái cũ/mới, ghi chú, thời điểm và `nguoi_thuc_hien_loai`); với đơn chưa hủy, ba field hủy là `null`. `nguoi_huy_loai` chỉ có thể là `KHACH`, `CUA_HANG`, `HE_THONG`; không trả ID hay tên Admin. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
+Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50) và lọc tùy chọn `trang_thai` (`CHO_XU_LY`, `DANG_GIAO`, `CHO_LAY_HANG`, `THANH_CONG`, `DA_HUY`). Response có `data.orders` và `data.pagination`. Mỗi đơn giữ nguyên các field cũ và bổ sung `kieu_gio_giao`, `gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`, `ly_do_huy`, `thoi_diem_huy`, `nguoi_huy_loai` cùng `lich_su` (trạng thái cũ/mới, ghi chú, thời điểm và `nguoi_thuc_hien_loai`). Với đơn giao hàng cũ có `kieu_gio_giao` null, API đọc tương thích thành `CANG_SOM`; Click & Collect không có kiểu giao hàng. Khung giờ và ghi chú giao vẫn null cho đến khi Admin xác nhận. Với đơn chưa hủy, các field hủy là `null`. `nguoi_huy_loai` chỉ có thể là `KHACH`, `CUA_HANG`, `HE_THONG`; không trả ID hay tên Admin. `422` nếu tham số không hợp lệ; `401` nếu chưa đăng nhập; `403` nếu vai trò không phải Customer.
 
 ### `GET /api/orders/{id}`
 
-Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Bổ sung `ly_do_huy`, `thoi_diem_huy` (thời điểm hủy, đồng bộ với `ngay_huy`) và `nguoi_huy_loai` với ba giá trị `KHACH`, `CUA_HANG`, `HE_THONG`; lịch sử mỗi bước có ghi chú và `nguoi_thuc_hien_loai`, không có ID/tên người thực hiện. Đơn tự hủy hiển thị lý do mặc định `Tự động hủy do quá hạn nhận hàng`. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
+Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, `kieu_gio_giao`, `gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Đơn giao hàng cũ có kiểu null được trả như `CANG_SOM`; Click & Collect giữ lịch hẹn nhận, không dùng các field giao hàng. Khung giờ dự kiến hiện ra sau khi Admin xác nhận. Bổ sung `ly_do_huy`, `thoi_diem_huy` (thời điểm hủy, đồng bộ với `ngay_huy`) và `nguoi_huy_loai` với ba giá trị `KHACH`, `CUA_HANG`, `HE_THONG`; lịch sử mỗi bước có ghi chú và `nguoi_thuc_hien_loai`, không có ID/tên người thực hiện. Đơn tự hủy hiển thị lý do mặc định `Tự động hủy do quá hạn nhận hàng`. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
 
 ### `PATCH /api/orders/{id}/cancel`
 

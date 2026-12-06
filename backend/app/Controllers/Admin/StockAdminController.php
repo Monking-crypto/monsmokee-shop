@@ -829,9 +829,14 @@ final class StockAdminController
             $list = $this->pdo->prepare(
                 'SELECT h.id, h.san_pham_id, s.ten_san_pham, h.loai_giao_dich,
                         h.so_luong_thay_doi, h.ton_sau_giao_dich, h.tham_chieu_loai,
-                        h.tham_chieu_id, h.nguoi_thuc_hien_id, h.ghi_chu, h.ngay_tao
+                        h.tham_chieu_id, p.ma_phieu, h.nguoi_thuc_hien_id,
+                        h.ghi_chu, h.ngay_tao
                  FROM lich_su_kho h
-                 JOIN san_pham s ON s.id = h.san_pham_id' . $where . '
+                 JOIN san_pham s ON s.id = h.san_pham_id
+                 LEFT JOIN phieu_nhap_kho p
+                    ON h.tham_chieu_loai = \'PHIEU_NHAP\'
+                   AND p.id = h.tham_chieu_id
+                 ' . $where . '
                  ORDER BY h.ngay_tao DESC, h.id DESC
                  LIMIT ? OFFSET ?'
             );
@@ -853,6 +858,7 @@ final class StockAdminController
                     'tham_chieu_id' => $row['tham_chieu_id'] === null
                         ? null
                         : (int) $row['tham_chieu_id'],
+                    'ma_phieu' => $row['ma_phieu'],
                     'nguoi_thuc_hien_id' => $row['nguoi_thuc_hien_id'] === null
                         ? null
                         : (int) $row['nguoi_thuc_hien_id'],

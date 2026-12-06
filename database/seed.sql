@@ -99,7 +99,7 @@ WHERE d.phieu_nhap_id = @seed_base_receipt_id;
 INSERT INTO lich_su_kho
     (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
      tham_chieu_loai, tham_chieu_id, ghi_chu)
-SELECT d.san_pham_id, 'NHAP_KHO', SUM(d.so_luong_nhap), SUM(d.so_luong_nhap),
+SELECT d.san_pham_id, 'TON_DAU_KY', SUM(d.so_luong_nhap), SUM(d.so_luong_nhap),
        'PHIEU_NHAP', @seed_base_receipt_id, 'Tồn đầu kỳ dữ liệu seed'
 FROM chi_tiet_phieu_nhap d
 WHERE d.phieu_nhap_id = @seed_base_receipt_id

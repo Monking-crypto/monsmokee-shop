@@ -40,11 +40,24 @@ final class OrderAdminController
     {
         $orderId = $this->orderId($params['id'] ?? null);
         $adminId = (int) Session::get('user_id');
-        $this->respond(function () use ($orderId, $adminId): array {
-            $result = $this->service->confirm($orderId, $adminId);
+        $input = $request->all();
+        $this->respond(function () use ($orderId, $adminId, $input): array {
+            $result = $this->service->confirm($orderId, $adminId, $input);
             $this->notifyAfterResponse($orderId, OrderNotificationService::CONFIRMED);
             return $result;
         }, 'Đã xác nhận đơn hàng');
+    }
+
+    public function updateDeliveryWindow(Request $request, array $params = []): void
+    {
+        $orderId = $this->orderId($params['id'] ?? null);
+        $adminId = (int) Session::get('user_id');
+        $input = $request->all();
+        $this->respond(function () use ($orderId, $adminId, $input): array {
+            $result = $this->service->updateDeliveryWindow($orderId, $adminId, $input);
+            $this->notifyAfterResponse($orderId, OrderNotificationService::DELIVERY_WINDOW_UPDATED);
+            return $result;
+        }, 'Đã cập nhật khung giờ giao hàng');
     }
 
     public function complete(Request $request, array $params = []): void

@@ -125,7 +125,11 @@ final class OrderAdminService
                     u.so_dien_thoai AS sdt_khach_hang, d.ten_nguoi_nhan,
                     d.sdt_nguoi_nhan, d.hinh_thuc_nhan, d.trang_thai,
                     d.tong_tien_hang, d.so_tien_duoc_giam, d.phi_van_chuyen,
-                    d.tong_thanh_toan, d.ngay_tao, d.gio_hen_lay
+                    d.tong_thanh_toan, d.ngay_tao, d.gio_hen_lay,
+                    CASE WHEN d.hinh_thuc_nhan = \'GIAO_HANG\'
+                         THEN COALESCE(d.kieu_gio_giao, \'CANG_SOM\')
+                         ELSE NULL END AS kieu_gio_giao,
+                    d.gio_giao_du_kien_tu, d.gio_giao_du_kien_den, d.ghi_chu_giao
              FROM don_hang d
              JOIN nguoi_dung u ON u.id = d.user_id' . $condition . '
              ORDER BY d.ngay_tao DESC, d.id DESC
@@ -226,6 +230,12 @@ final class OrderAdminService
                 ],
                 'dia_chi_nhan' => $address,
                 'gio_hen_lay' => $order['gio_hen_lay'],
+                'kieu_gio_giao' => $order['hinh_thuc_nhan'] === 'GIAO_HANG'
+                    ? ($order['kieu_gio_giao'] ?? 'CANG_SOM')
+                    : null,
+                'gio_giao_du_kien_tu' => $order['gio_giao_du_kien_tu'],
+                'gio_giao_du_kien_den' => $order['gio_giao_du_kien_den'],
+                'ghi_chu_giao' => $order['ghi_chu_giao'],
                 'thoi_gian_giao_du_kien' => $order['thoi_gian_giao_du_kien'],
                 'items' => array_map(static fn(array $row): array => [
                     'chi_tiet_don_hang_id' => (int) $row['id'],
@@ -286,8 +296,15 @@ final class OrderAdminService
         ];
     }
 
-    public function confirm(int $orderId, int $adminId): array
+    public function confirm(
+        int $orderId,
+        int $adminId,
+        array $deliveryWindow = [],
+        ?DateTimeImmutable $now = null
+    ): array
     {
+        $now = ($now ?? new DateTimeImmutable('now', $this->timezone))
+            ->setTimezone($this->timezone);
         $this->pdo->beginTransaction();
         try {
             $order = $this->lockOrder($orderId);
@@ -297,6 +314,9 @@ final class OrderAdminService
             if ($order['trang_thai'] !== 'CHO_XU_LY') {
                 throw $this->invalidTransition((string) $order['trang_thai']);
             }
+            $window = $order['hinh_thuc_nhan'] === 'GIAO_HANG'
+                ? $this->validatedDeliveryWindow($deliveryWindow, $now)
+                : null;
 
             $lines = $this->loadLines($orderId);
             if ($lines === []) {
@@ -427,22 +447,212 @@ final class OrderAdminService
             $update = $this->pdo->prepare(
                 'UPDATE don_hang
                  SET trang_thai = ?, da_tru_kho = 1, ngay_xac_nhan = CURRENT_TIMESTAMP,
-                     nguoi_xu_ly_id = ?
+                     nguoi_xu_ly_id = ?, gio_giao_du_kien_tu = ?,
+                     gio_giao_du_kien_den = ?, ghi_chu_giao = ?
                  WHERE id = ? AND trang_thai = \'CHO_XU_LY\' AND da_tru_kho = 0'
             );
-            $update->execute([$newStatus, $adminId, $orderId]);
+            $update->execute([
+                $newStatus,
+                $adminId,
+                $window['from'] ?? null,
+                $window['to'] ?? null,
+                $window['note'] ?? null,
+                $orderId,
+            ]);
             if ($update->rowCount() !== 1) {
                 throw $this->invalidTransition((string) $order['trang_thai']);
             }
-            $this->insertStatusHistory($orderId, 'CHO_XU_LY', $newStatus, $adminId, 'Admin xác nhận đơn hàng');
+            $historyNote = $window === null
+                ? 'Admin xác nhận đơn hàng'
+                : $this->deliveryWindowHistoryNote('Admin xác nhận đơn hàng', $window);
+            $this->insertStatusHistory($orderId, 'CHO_XU_LY', $newStatus, $adminId, $historyNote);
             $this->pdo->commit();
-            return ['id' => $orderId, 'ma_don' => $order['ma_don'], 'trang_thai' => $newStatus, 'da_tru_kho' => true];
+            return [
+                'id' => $orderId,
+                'ma_don' => $order['ma_don'],
+                'trang_thai' => $newStatus,
+                'da_tru_kho' => true,
+                'gio_giao_du_kien_tu' => $window['from'] ?? null,
+                'gio_giao_du_kien_den' => $window['to'] ?? null,
+                'ghi_chu_giao' => $window['note'] ?? null,
+            ];
         } catch (Throwable $error) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
             throw $error;
         }
+    }
+
+    public function updateDeliveryWindow(
+        int $orderId,
+        int $adminId,
+        array $input,
+        ?DateTimeImmutable $now = null
+    ): array {
+        $now = ($now ?? new DateTimeImmutable('now', $this->timezone))
+            ->setTimezone($this->timezone);
+        $this->pdo->beginTransaction();
+        try {
+            $order = $this->lockOrder($orderId);
+            if ($order === null) {
+                throw new OrderAdminException(404, 'Không tìm thấy đơn hàng', ['code' => 'ORDER_NOT_FOUND']);
+            }
+            if (
+                $order['hinh_thuc_nhan'] !== 'GIAO_HANG'
+                || !in_array($order['trang_thai'], ['DANG_GIAO'], true)
+                || (int) $order['da_tru_kho'] !== 1
+            ) {
+                throw $this->invalidTransition((string) $order['trang_thai']);
+            }
+            $window = $this->validatedDeliveryWindow($input, $now);
+            $update = $this->pdo->prepare(
+                'UPDATE don_hang
+                 SET gio_giao_du_kien_tu = ?, gio_giao_du_kien_den = ?, ghi_chu_giao = ?
+                 WHERE id = ? AND trang_thai = \'DANG_GIAO\' AND da_tru_kho = 1'
+            );
+            $update->execute([$window['from'], $window['to'], $window['note'], $orderId]);
+            if ($update->rowCount() !== 1) {
+                throw $this->invalidTransition((string) $order['trang_thai']);
+            }
+            $this->insertStatusHistory(
+                $orderId,
+                'DANG_GIAO',
+                'DANG_GIAO',
+                $adminId,
+                $this->deliveryWindowHistoryNote('Admin cập nhật khung giờ giao', $window)
+            );
+            $this->pdo->commit();
+            return [
+                'id' => $orderId,
+                'ma_don' => $order['ma_don'],
+                'trang_thai' => $order['trang_thai'],
+                'gio_giao_du_kien_tu' => $window['from'],
+                'gio_giao_du_kien_den' => $window['to'],
+                'ghi_chu_giao' => $window['note'],
+            ];
+        } catch (Throwable $error) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $error;
+        }
+    }
+
+    private function validatedDeliveryWindow(array $input, DateTimeImmutable $now): array
+    {
+        $rawFrom = $input['gio_giao_du_kien_tu'] ?? null;
+        $rawTo = $input['gio_giao_du_kien_den'] ?? null;
+        if (!is_string($rawFrom) || $rawFrom === '' || !is_string($rawTo) || $rawTo === '') {
+            throw new OrderAdminException(422, 'Cần chọn khung giờ giao dự kiến', [
+                'code' => 'DELIVERY_WINDOW_REQUIRED',
+                'gio_giao_du_kien_tu' => 'Bắt buộc chọn giờ bắt đầu',
+                'gio_giao_du_kien_den' => 'Bắt buộc chọn giờ kết thúc',
+            ]);
+        }
+        $from = $this->parseDeliveryDateTime($rawFrom);
+        $to = $this->parseDeliveryDateTime($rawTo);
+        $rawNote = $input['ghi_chu_giao'] ?? null;
+        $note = null;
+        if ($rawNote !== null) {
+            if (!is_string($rawNote)) {
+                throw $this->invalidDeliveryWindow(['ghi_chu_giao' => 'Ghi chú giao phải là chuỗi']);
+            }
+            $note = trim(strip_tags($rawNote));
+            if (mb_strlen($note, 'UTF-8') > 255) {
+                throw $this->invalidDeliveryWindow(['ghi_chu_giao' => 'Ghi chú giao tối đa 255 ký tự']);
+            }
+            if ($note === '') {
+                $note = null;
+            }
+        }
+        if ($from === null || $to === null) {
+            throw $this->invalidDeliveryWindow([
+                'gio_giao_du_kien_tu' => 'Dùng định dạng YYYY-MM-DDTHH:mm theo giờ Việt Nam',
+                'gio_giao_du_kien_den' => 'Dùng định dạng YYYY-MM-DDTHH:mm theo giờ Việt Nam',
+            ]);
+        }
+
+        $config = $this->business['delivery_window'] ?? [];
+        $tolerance = max(0, (int) ($config['start_past_tolerance_seconds'] ?? 0));
+        $maxHours = max(1, (int) ($config['max_duration_hours'] ?? 3));
+        $daysAhead = max(0, (int) ($config['days_ahead'] ?? 1));
+        $firstAllowedDate = $now->format('Y-m-d');
+        $lastAllowedDate = $now->modify('+' . $daysAhead . ' days')->format('Y-m-d');
+        $duration = $to->getTimestamp() - $from->getTimestamp();
+        $sameAllowedDay = $from->format('Y-m-d') === $to->format('Y-m-d')
+            && in_array($from->format('Y-m-d'), [$firstAllowedDate, $lastAllowedDate], true);
+        if (
+            $from < $now->modify('-' . $tolerance . ' seconds')
+            || $to <= $from
+            || $duration > $maxHours * 3600
+            || !$sameAllowedDay
+            || !$this->deliveryWindowWithinBusinessHours($from, $to)
+        ) {
+            throw $this->invalidDeliveryWindow();
+        }
+
+        return [
+            'from' => $from->format('Y-m-d H:i:s'),
+            'to' => $to->format('Y-m-d H:i:s'),
+            'note' => $note,
+        ];
+    }
+
+    private function parseDeliveryDateTime(string $value): ?DateTimeImmutable
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $value) !== 1) {
+            return null;
+        }
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value, $this->timezone);
+        $errors = DateTimeImmutable::getLastErrors();
+        if (
+            $date === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $date->format('Y-m-d\TH:i') !== $value
+        ) {
+            return null;
+        }
+        return $date;
+    }
+
+    private function deliveryWindowWithinBusinessHours(DateTimeImmutable $from, DateTimeImmutable $to): bool
+    {
+        $minuteFrom = ((int) $from->format('H') * 60) + (int) $from->format('i');
+        $minuteTo = ((int) $to->format('H') * 60) + (int) $to->format('i');
+        foreach (($this->business['store']['click_collect_windows'] ?? []) as $window) {
+            $open = $this->minuteOfDay($window['open'] ?? null);
+            $close = $this->minuteOfDay($window['close'] ?? null);
+            if ($open !== null && $close !== null && $minuteFrom >= $open && $minuteTo <= $close) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function minuteOfDay(mixed $value): ?int
+    {
+        if (!is_string($value) || preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $value, $matches) !== 1) {
+            return null;
+        }
+        return ((int) $matches[1] * 60) + (int) $matches[2];
+    }
+
+    private function invalidDeliveryWindow(array $fields = []): OrderAdminException
+    {
+        return new OrderAdminException(422, 'Khung giờ giao dự kiến không hợp lệ', [
+            'code' => 'INVALID_DELIVERY_WINDOW',
+            ...$fields,
+        ]);
+    }
+
+    private function deliveryWindowHistoryNote(string $prefix, array $window): string
+    {
+        $note = $prefix . ': ' . $window['from'] . ' – ' . $window['to'];
+        if ($window['note'] !== null) {
+            $note .= ' (' . $window['note'] . ')';
+        }
+        return mb_substr($note, 0, 255);
     }
 
     public function complete(int $orderId, int $adminId): array

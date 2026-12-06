@@ -543,7 +543,8 @@ $initialReceiptCount = (int) $pdo->query(
 )->fetchColumn();
 $initialStockResult = $pdo->prepare(
     'SELECT s.so_luong_ton, b.so_luong_con, b.ngay_san_xuat, b.han_su_dung,
-            d.so_luong_nhap, h.so_luong_thay_doi, h.ton_sau_giao_dich
+            d.so_luong_nhap, h.loai_giao_dich, h.so_luong_thay_doi,
+            h.ton_sau_giao_dich, p.ma_phieu
      FROM san_pham s
      JOIN lo_hang b ON b.san_pham_id = s.id
      JOIN chi_tiet_phieu_nhap d ON d.id = b.chi_tiet_phieu_nhap_id
@@ -562,11 +563,29 @@ $assert(
         && (int) $initialStockRow['so_luong_nhap'] === 6
         && (int) $initialStockRow['so_luong_thay_doi'] === 6
         && (int) $initialStockRow['ton_sau_giao_dich'] === 6
+        && $initialStockRow['loai_giao_dich'] === 'TON_DAU_KY'
+        && is_string($initialStockRow['ma_phieu'])
         && $initialStockRow['ngay_san_xuat'] === $pastDate
         && $initialStockRow['han_su_dung'] === $initialStockBody['han_su_dung'],
     'Creating with initial stock must atomically create receipt, detail, lot, history, and synchronized stock'
 );
 $validInitialStockStatus = $result['status'];
+$result = $invoke(
+    [$stockController, 'stockHistory'],
+    'GET',
+    '/api/admin/stock-history',
+    [],
+    ['product_id' => (string) $initialStockProductId]
+);
+$openingHistory = $result['body']['data']['history'][0] ?? null;
+$assert(
+    $result['status'] === 200
+        && is_array($openingHistory)
+        && $openingHistory['loai_giao_dich'] === 'TON_DAU_KY'
+        && $openingHistory['ma_phieu'] === $initialStockRow['ma_phieu'],
+    'Stock history must expose transaction type and related receipt code'
+);
+$openingStockHistoryStatus = $result['status'];
 $updateStockBody = [
     'ten' => 'Sản phẩm tồn đầu kỳ hợp lệ',
     'danh_muc_id' => 1,
@@ -951,6 +970,7 @@ echo 'Inventory/product feature tests passed: '
     . ', initial-stock-missing-dates=' . $missingInitialStockDatesStatus
     . ', initial-stock-create/edit-stock/zero-stock=' . $validInitialStockStatus . '/'
     . $editStockRejectedStatus . '/' . $zeroInitialStockStatus
+    . ', opening-stock-history=' . $openingStockHistoryStatus
     . ', stock-audit=' . $stockAuditStatus
     . ', low-stock=' . $lowStockStatus . ', expiring=' . $expiringStatus
     . ', invalid-expiring=' . $invalidExpiringStatus
