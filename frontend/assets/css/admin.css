@@ -157,6 +157,48 @@
 .admin-modal__panel h2{margin:0 36px 18px 0;font-size:var(--fs-lg)}
 .admin-modal__close{position:absolute;right:16px;top:12px;width:36px;height:36px;border:0;background:none;font-size:25px;cursor:pointer}
 .admin-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.admin-cancel-dialog{position:fixed;z-index:1500;inset:0;display:grid;place-items:center;padding:16px;opacity:0;transition:opacity .18s ease}
+.admin-cancel-dialog.is-open{opacity:1}
+.admin-cancel-dialog__scrim{position:absolute;inset:0;background:rgba(15,25,20,.58);backdrop-filter:blur(3px)}
+.admin-cancel-dialog__panel{position:relative;width:min(480px,100%);max-height:min(90vh,760px);overflow:auto;padding:24px;border:1px solid rgba(227,232,228,.9);border-radius:16px;background:#fff;box-shadow:0 20px 60px rgba(15,25,20,.22);transform:translateY(8px) scale(.99);transition:transform .18s ease}
+.admin-cancel-dialog.is-open .admin-cancel-dialog__panel{transform:translateY(0) scale(1)}
+.admin-cancel-dialog__header{display:flex;align-items:flex-start;gap:14px;margin-bottom:20px}
+.admin-cancel-dialog__icon{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:50%;background:#fdeceb;color:#a6231f}
+.admin-cancel-dialog__icon svg{width:26px;height:26px}
+.admin-cancel-dialog__heading{min-width:0}
+.admin-cancel-dialog__heading h2{margin:2px 0 6px;font-size:var(--fs-lg);font-weight:800}
+.admin-cancel-dialog__heading p{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;color:var(--ms-muted);font-size:var(--fs-sm)}
+.admin-cancel-dialog__code{display:inline-block;max-width:100%;overflow:hidden;padding:3px 8px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-pill);background:#f7faf8;color:var(--ms-text);font-size:var(--fs-xs);font-weight:800;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
+.admin-cancel-dialog__form{display:grid;gap:8px}
+.admin-cancel-dialog__form>label{font-size:var(--fs-sm);font-weight:700}
+.admin-cancel-dialog__form>label span{color:#a6231f}
+.admin-cancel-dialog__form textarea{display:block;width:100%;min-height:104px;padding:12px 13px;border:1px solid #cbd4ce;border-radius:10px;background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-sm);line-height:1.55;resize:vertical;transition:border-color .15s,box-shadow .15s}
+.admin-cancel-dialog__form textarea::placeholder{color:#77847c;opacity:1}
+.admin-cancel-dialog__form textarea:focus{border-color:var(--ms-green);outline:0;box-shadow:0 0 0 3px var(--ms-green-soft)}
+.admin-cancel-dialog__form textarea[aria-invalid="true"]{border-color:#a6231f}
+.admin-cancel-dialog__form textarea:disabled{background:var(--ms-bg);color:var(--ms-muted)}
+.admin-cancel-dialog__meta{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.admin-cancel-dialog__meta small{font-size:inherit}
+.admin-cancel-dialog__meta [data-cancel-count]{font-variant-numeric:tabular-nums}
+.admin-cancel-dialog__meta [data-cancel-count].is-near-limit{color:#a6231f;font-weight:800}
+.admin-cancel-dialog__field-error{min-height:0;color:#a6231f;font-size:var(--fs-xs)}
+.admin-cancel-dialog__suggestions{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-top:8px}
+.admin-cancel-dialog__suggestions>span{width:100%;color:var(--ms-muted);font-size:var(--fs-xs);font-weight:700}
+.admin-cancel-dialog__suggestions button{min-height:36px;padding:6px 10px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-pill);background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-xs);cursor:pointer}
+.admin-cancel-dialog__suggestions button:hover:not(:disabled){border-color:var(--ms-green);background:var(--ms-green-soft);color:var(--ms-green-dark)}
+.admin-cancel-dialog__suggestions button:disabled{opacity:.55;cursor:not-allowed}
+.admin-cancel-dialog__api-error{padding:10px 12px;border:1px solid #e8aaa6;border-radius:var(--ms-radius-sm);background:#fff2f1;color:#84201c;font-size:var(--fs-xs);line-height:1.5}
+.admin-cancel-dialog__api-error[hidden]{display:none}
+.admin-cancel-dialog__actions{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}
+.admin-cancel-dialog__actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);font:inherit;font-size:var(--fs-sm);font-weight:700;cursor:pointer}
+.admin-cancel-dialog__back{background:#fff;color:var(--ms-text)}
+.admin-cancel-dialog__back:hover:not(:disabled){border-color:#9aa79f;background:#f7faf8}
+.admin-cancel-dialog__confirm{border-color:#a6231f!important;background:#a6231f;color:#fff}
+.admin-cancel-dialog__confirm:hover:not(:disabled){border-color:#821c18!important;background:#821c18}
+.admin-cancel-dialog__actions button:focus-visible,.admin-cancel-dialog__suggestions button:focus-visible{outline:3px solid var(--ms-green);outline-offset:2px}
+.admin-cancel-dialog__actions button:disabled{opacity:.65;cursor:wait}
+.admin-cancel-dialog__spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:admin-cancel-spin .7s linear infinite}
+@keyframes admin-cancel-spin{to{transform:rotate(360deg)}}
 .admin-stock-in .admin-panel__head{margin-bottom:16px}
 .admin-stock-in .admin-panel__head h2{margin-bottom:4px}
 .admin-stock-in .admin-panel__head .admin-muted{margin:0}
@@ -234,11 +276,19 @@
   .admin-stock-in .admin-form-grid{grid-template-columns:1fr}
   .admin-stock-in__half{grid-column:auto}
   .admin-modal__panel{padding:20px 16px}
+  .admin-cancel-dialog{padding:10px}
+  .admin-cancel-dialog__panel{padding:20px 16px}
+  .admin-cancel-dialog__actions{flex-direction:column-reverse}
+  .admin-cancel-dialog__actions button{width:100%}
   .admin-promo-head{flex-direction:column}
   .admin-promo-actions{flex-wrap:wrap}
   .admin-promo-actions span{width:100%;margin-left:0}
   .admin-promo-actions input[type=search]{max-width:none;width:100%}
   .admin-detail-toolbar{align-items:flex-start;flex-direction:column}
+}
+@media(prefers-reduced-motion:reduce){
+  .admin-cancel-dialog,.admin-cancel-dialog__panel,.admin-cancel-dialog__form textarea{transition:none}
+  .admin-cancel-dialog__spinner{animation:none}
 }
 @media(max-width:767px){
   .admin-stock-in__date-row{grid-template-columns:1fr}

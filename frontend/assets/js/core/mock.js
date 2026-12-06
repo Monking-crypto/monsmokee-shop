@@ -780,12 +780,19 @@ export async function handle(method, path, body = {}) {
     store.set('orders', orders);
     return ok(order, 'Đã cập nhật trạng thái đơn hàng');
   }
-  if (/^\/admin\/orders\/\d+\/cancel$/.test(route) && method === 'POST') {
+  if (/^\/admin\/orders\/\d+\/cancel$/.test(route) && method === 'PATCH') {
     const id = Number(route.split('/')[3]), orders = allOrders(), order = orders.find((entry) => Number(entry.id) === id);
     if (!order) return fail(404, 'Không tìm thấy đơn hàng');
-    if (['thanh_cong', 'da_huy'].includes(order.trang_thai)) return fail(422, 'Không thể hủy đơn hàng ở trạng thái này');
-    if (!String(body.ly_do || '').trim()) return fail(422, 'Vui lòng nhập lý do hủy đơn hàng');
-    order.trang_thai = 'da_huy'; order.ly_do_huy = String(body.ly_do).trim(); order.updated_at = new Date().toISOString();
+    if (['thanh_cong', 'da_huy'].includes(order.trang_thai)) {
+      return fail(422, 'Không thể hủy đơn hàng ở trạng thái này');
+    }
+    const reason = String(body.ly_do || '').trim();
+    if (!reason || Array.from(reason).length > 255) {
+      return fail(422, 'Lý do hủy đơn không hợp lệ', {
+        ly_do: 'Lý do hủy là bắt buộc và tối đa 255 ký tự',
+      });
+    }
+    order.trang_thai = 'da_huy'; order.ly_do_huy = reason; order.updated_at = new Date().toISOString();
     store.set('orders', orders);
     return ok(order, 'Đã hủy đơn hàng');
   }
