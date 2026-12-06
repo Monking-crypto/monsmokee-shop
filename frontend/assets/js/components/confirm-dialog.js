@@ -13,6 +13,7 @@ export function confirmDialog({
   product = null,
   quantityMessage = null,
   input = null,
+  confirmVariant = 'green',
 } = {}) {
   if (activeDialog) activeDialog(false);
 
@@ -25,6 +26,10 @@ export function confirmDialog({
     : 1;
 
   const dialog = document.createElement('div');
+  const reasonInput = input?.variant === 'required-reason';
+  const confirmClass = confirmVariant === 'danger'
+    ? 'confirm-dialog__confirm--danger'
+    : 'ms-btn--green';
   dialog.className = 'confirm-dialog';
   dialog.innerHTML = `<div class="confirm-dialog__scrim" data-cancel></div>
     <section class="confirm-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" tabindex="-1">
@@ -39,12 +44,13 @@ export function confirmDialog({
           <input type="number" min="1" max="${maxQuantity}" value="1" aria-label="Số lượng sản phẩm">
           <button type="button" data-quantity-step="1" aria-label="Tăng số lượng">+</button></span>
       </label>` : ''}
-      ${input ? `<label class="confirm-dialog__text-input">${escapeHtml(input.label)}
+      ${input ? `<label class="confirm-dialog__text-input${reasonInput ? ' confirm-dialog__text-input--reason' : ''}">
+        <span>${escapeHtml(input.label)}${input.required ? ' <span class="confirm-dialog__required" aria-hidden="true">*</span>' : ''}</span>
         <textarea data-dialog-input maxlength="${Number(input.maxLength) || 240}" ${input.required ? 'required' : ''} placeholder="${escapeHtml(input.placeholder || '')}"></textarea>
       </label>` : ''}
       <div class="confirm-dialog__actions">
         <button type="button" class="ms-btn ms-btn--ghost" data-cancel>${escapeHtml(cancelText)}</button>
-        <button type="button" class="ms-btn ms-btn--green" data-confirm ${input?.required ? 'disabled' : ''}>${escapeHtml(confirmText)}</button>
+        <button type="button" class="ms-btn ${confirmClass}" data-confirm ${input?.required ? 'disabled' : ''}>${escapeHtml(confirmText)}</button>
       </div>
     </section>`;
 

@@ -28,7 +28,8 @@
 .customer-order-card__head>div strong{color:var(--ms-green-dark)}
 .customer-order-card__total{padding-top:10px;border-top:1px solid var(--ms-border)}
 .customer-order-card__total strong{font-size:var(--fs-md)}
-.customer-order-card>.ms-btn{justify-self:start}
+.customer-order-card__actions{display:flex;flex-wrap:wrap;gap:8px}
+.customer-order-card__actions .ms-btn{justify-self:start}
 .customer-orders-pagination{display:flex;align-items:center;justify-content:center;gap:14px;margin:24px 0}
 .customer-orders-pagination>span{font-size:var(--fs-sm);color:var(--ms-muted)}
 .orders-detail-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -39,8 +40,10 @@
 .customer-order-detail__definition dt,.customer-order-summary dt{color:var(--ms-muted)}
 .customer-order-detail__definition dd,.customer-order-summary dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .customer-order-items{display:grid;gap:10px}
-.customer-order-item{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--ms-border);font-size:var(--fs-sm)}
+.customer-order-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--ms-border);font-size:var(--fs-sm)}
 .customer-order-item small{color:var(--ms-muted)}
+.customer-order-review{flex:none}
+.customer-order-review:disabled{color:var(--ms-green-dark);opacity:1;cursor:default}
 .customer-order-summary{max-width:480px;margin-left:auto}
 .customer-order-summary dt:last-of-type,.customer-order-summary dd:last-of-type{padding-top:8px;border-top:1px solid var(--ms-border);color:var(--ms-green-dark);font-weight:800}
 .customer-order-history{display:grid;gap:12px;padding-left:22px}
@@ -54,4 +57,49 @@
   .customer-orders-toolbar select{width:100%}
   .customer-order-detail__definition,.customer-order-summary{grid-template-columns:1fr;gap:3px}
   .customer-order-detail__definition dd,.customer-order-summary dd{margin-bottom:8px}
+  .customer-order-item{align-items:flex-start;flex-wrap:wrap}
+  .customer-order-item>span{flex:1 1 60%;min-width:0}
+  .customer-order-item>strong{margin-left:auto}
+  .customer-order-item>.customer-order-review{margin-left:auto}
+}
+.order-review-dialog{position:fixed;z-index:1400;inset:0;display:grid;place-items:center;padding:16px;opacity:0;transition:opacity .18s ease}
+.order-review-dialog.is-open{opacity:1}
+.order-review-dialog__scrim{position:absolute;inset:0;background:rgba(15,25,20,.55);backdrop-filter:blur(2px)}
+.order-review-dialog__panel{position:relative;width:min(480px,100%);max-height:92vh;overflow:auto;padding:24px;border:1px solid var(--ms-border);border-radius:var(--ms-radius);background:#fff;box-shadow:var(--ms-shadow);transform:translateY(8px);transition:transform .18s ease}
+.order-review-dialog.is-open .order-review-dialog__panel{transform:translateY(0)}
+.order-review-dialog__panel h2{margin:0 0 6px;font-size:var(--fs-lg);font-weight:800}
+.order-review-dialog__product{margin:0 0 18px;color:var(--ms-muted);font-size:var(--fs-sm);overflow-wrap:anywhere}
+.order-review-dialog__form{display:grid;gap:8px}
+.order-review-dialog__rating{min-width:0;margin:0;padding:0;border:0}
+.order-review-dialog__rating legend,.order-review-dialog__form>label{margin-bottom:6px;font-size:var(--fs-sm);font-weight:700}
+.order-review-dialog__rating legend span{color:var(--ms-red)}
+.order-review-dialog__stars{display:flex;gap:6px}
+.order-review-dialog__stars button{padding:0 3px;border:0;background:transparent;color:#cbd4ce;font-size:2rem;line-height:1.2;cursor:pointer;transition:color .12s,transform .12s}
+.order-review-dialog__stars button:hover,.order-review-dialog__stars button:focus-visible{color:#d39a16;transform:scale(1.12)}
+.order-review-dialog__stars button.is-active{color:#d39a16}
+.order-review-dialog__stars button:focus-visible{outline:2px solid var(--ms-green);outline-offset:2px;border-radius:4px}
+.order-review-dialog__rating[aria-invalid="true"] .order-review-dialog__stars button{color:var(--ms-red)}
+.order-review-dialog__form>label span{color:var(--ms-muted);font-size:var(--fs-xs);font-weight:400}
+.order-review-dialog__form textarea{display:block;width:100%;min-height:110px;padding:11px 12px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-sm);line-height:1.55;resize:vertical;transition:border-color .15s,box-shadow .15s}
+.order-review-dialog__form textarea:focus{border-color:var(--ms-green);outline:0;box-shadow:0 0 0 3px var(--ms-green-soft)}
+.order-review-dialog__form textarea[aria-invalid="true"]{border-color:var(--ms-red)}
+.order-review-dialog__form textarea:disabled{background:var(--ms-bg);color:var(--ms-muted)}
+.order-review-dialog__meta{display:flex;justify-content:space-between;gap:12px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.order-review-dialog__meta small{font-size:inherit}
+.order-review-dialog__field-error{min-height:1em;color:var(--ms-red);font-size:var(--fs-xs)}
+.order-review-dialog__api-error{margin:4px 0;padding:10px 12px;border:1px solid #e8aaa6;border-radius:var(--ms-radius-sm);background:#fff2f1;color:#84201c;font-size:var(--fs-xs);line-height:1.5}
+.order-review-dialog__api-error[hidden]{display:none}
+.order-review-dialog__actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
+.order-review-dialog__actions .ms-btn:disabled{opacity:.6;cursor:wait}
+.order-review-dialog__spinner{display:inline-block;width:15px;height:15px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;vertical-align:middle;animation:order-review-spin .7s linear infinite}
+@keyframes order-review-spin{to{transform:rotate(360deg)}}
+@media(max-width:480px){
+  .order-review-dialog{padding:10px}
+  .order-review-dialog__panel{padding:20px 16px}
+  .order-review-dialog__actions{flex-direction:column-reverse}
+  .order-review-dialog__actions .ms-btn{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+  .order-review-dialog,.order-review-dialog__panel,.order-review-dialog__stars button,.order-review-dialog__form textarea{transition:none}
+  .order-review-dialog__spinner{animation:none}
 }

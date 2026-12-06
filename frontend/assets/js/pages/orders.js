@@ -45,7 +45,12 @@ function render() {
     <div class="customer-order-card__meta"><span>${formatDateTime(order.ngay_tao)}</span>
       <span>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</span></div>
     <div class="customer-order-card__total"><span>Tổng thanh toán</span><strong>${formatVnd(order.tong_thanh_toan)}</strong></div>
-    <a class="ms-btn ms-btn--ghost" href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">Xem chi tiết</a>
+    <div class="customer-order-card__actions">
+      <a class="ms-btn ms-btn--ghost" href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">Xem chi tiết</a>
+      ${order.trang_thai === 'THANH_CONG'
+        ? `<a class="ms-btn ms-btn--green" href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}#customer-order-items">Đánh giá sản phẩm</a>`
+        : ''}
+    </div>
   </article>`).join('');
   root.innerHTML = `<div class="customer-orders-toolbar"><label for="orders-status">Lọc đơn hàng</label>
     <select id="orders-status">${statuses.map((key) => `<option value="${key}" ${status === key ? 'selected' : ''}>${key ? labelOf(ORDER_STATUS_LABELS, key) : 'Tất cả đơn hàng'}</option>`).join('')}</select>

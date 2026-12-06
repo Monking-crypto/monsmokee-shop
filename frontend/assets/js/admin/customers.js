@@ -100,7 +100,14 @@ async function changeLock(button) {
     const result = await confirmDialog({
       title: 'Khóa tài khoản khách?',
       message: 'Khách hàng sẽ không thể đăng nhập trong thời gian bị khóa.',
-      input: { label: 'Lý do khóa', placeholder: 'Nhập lý do', required: true, maxLength: 255 },
+      input: {
+        label: 'Lý do khóa',
+        placeholder: 'Nhập lý do khóa tài khoản...',
+        required: true,
+        maxLength: 255,
+        variant: 'required-reason',
+      },
+      confirmVariant: 'danger',
       confirmText: 'Khóa tài khoản',
     });
     if (!result.confirmed) return;
