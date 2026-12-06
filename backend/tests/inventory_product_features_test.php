@@ -5,6 +5,7 @@ require dirname(__DIR__) . '/core/Request.php';
 require dirname(__DIR__) . '/core/Response.php';
 require dirname(__DIR__) . '/core/Session.php';
 require dirname(__DIR__) . '/app/Services/StockQuery.php';
+require dirname(__DIR__) . '/app/Services/StockAuditService.php';
 require dirname(__DIR__) . '/app/Services/PromotionService.php';
 require dirname(__DIR__) . '/app/Services/ProductImageService.php';
 require dirname(__DIR__) . '/app/Controllers/Customer/ProductController.php';
@@ -118,7 +119,8 @@ $pdo->exec(
         giam_can_han INTEGER NOT NULL DEFAULT 0,
         phan_tram_giam_can_han INTEGER NOT NULL DEFAULT 0,
         luot_ban INTEGER NOT NULL DEFAULT 0,
-        ngay_tao TEXT DEFAULT CURRENT_TIMESTAMP
+        ngay_tao TEXT DEFAULT CURRENT_TIMESTAMP,
+        ngay_cap_nhat TEXT NULL
     );
     CREATE TABLE san_pham_mua_kem (
         san_pham_id INTEGER NOT NULL,
@@ -246,6 +248,10 @@ $pdo->prepare(
     'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
      VALUES (?, ?, ?, ?, ?)'
 )->execute([20, $pastDate, $laterDate, 6, 6]);
+$pdo->prepare(
+    'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
+     VALUES (2, ?, ?, 3, 3)'
+)->execute([$pastDate, $pastDate]);
 $pdo->exec(
     'INSERT INTO san_pham_mua_kem (san_pham_id, san_pham_goi_y_id) VALUES (1, 2), (1, 20)'
 );
@@ -375,6 +381,46 @@ $assert(
     'Customer product detail must not expose expiry for a regular product'
 );
 $result = $invoke(
+    [$productAdminController, 'index'],
+    'GET',
+    '/api/admin/products',
+    [],
+    ['q' => 'Sản phẩm 2']
+);
+$adminStockList = $result['body']['data']['products'] ?? [];
+$adminProductTwo = array_values(array_filter(
+    $adminStockList,
+    static fn(array $product): bool => (int) $product['id'] === 2
+))[0] ?? [];
+$result = $invoke(
+    [$productAdminController, 'show'],
+    'GET',
+    '/api/admin/products/2',
+    [],
+    [],
+    ['id' => '2']
+);
+$adminProductTwoDetail = $result['body']['data']['product'] ?? [];
+$result = $invoke(
+    [$productController, 'show'],
+    'GET',
+    '/api/products/2',
+    [],
+    [],
+    ['id' => '2']
+);
+$customerProductTwo = $result['body']['data']['product'] ?? [];
+$assert(
+    (int) ($adminProductTwo['so_luong_ton'] ?? -1) === 5
+        && (int) ($adminProductTwo['so_luong_kha_dung'] ?? -1) === 5
+        && (int) ($adminProductTwoDetail['so_luong_kha_dung'] ?? -1) === 5
+        && (int) ($adminProductTwoDetail['tong_ton_kho'] ?? -1) === 5
+        && (int) ($adminProductTwo['so_luong_het_han'] ?? -1) === 3
+        && (int) ($adminProductTwo['so_lo'] ?? -1) === 2
+        && ($customerProductTwo['con_hang'] ?? false) === true,
+    'Admin list/detail and customer availability must use the same available lot quantity'
+);
+$result = $invoke(
     [$productController, 'suggestions'],
     'GET',
     '/api/products/999/suggestions',
@@ -460,6 +506,117 @@ $assert(
     'New product must use the configured default minimum stock'
 );
 $defaultThresholdStatus = $result['status'];
+$initialStockBody = [
+    'ten' => 'Sản phẩm tồn đầu kỳ hợp lệ',
+    'danh_muc_id' => 1,
+    'gia' => 6000,
+    'don_vi_tinh' => 'gói',
+    'so_luong_ton' => 6,
+];
+$productCountBeforeMissingDates = (int) $pdo->query('SELECT COUNT(*) FROM san_pham')->fetchColumn();
+$result = $invoke(
+    [$productAdminController, 'create'],
+    'POST',
+    '/api/admin/products',
+    $initialStockBody
+);
+$assert(
+    $result['status'] === 422
+        && isset($result['body']['errors']['ngay_san_xuat'])
+        && isset($result['body']['errors']['han_su_dung'])
+        && (int) $pdo->query('SELECT COUNT(*) FROM san_pham')->fetchColumn()
+            === $productCountBeforeMissingDates,
+    'Initial quantity without both lot dates must be rejected with 422'
+);
+$missingInitialStockDatesStatus = $result['status'];
+$initialStockBody['ngay_san_xuat'] = $pastDate;
+$initialStockBody['han_su_dung'] = $today->modify('+90 days')->format('Y-m-d');
+$result = $invoke(
+    [$productAdminController, 'create'],
+    'POST',
+    '/api/admin/products',
+    $initialStockBody
+);
+$initialStockProductId = (int) ($result['body']['data']['id'] ?? 0);
+$initialReceiptCount = (int) $pdo->query(
+    "SELECT COUNT(*) FROM phieu_nhap_kho WHERE ghi_chu = 'Nhập tồn ban đầu khi tạo sản phẩm'"
+)->fetchColumn();
+$initialStockResult = $pdo->prepare(
+    'SELECT s.so_luong_ton, b.so_luong_con, b.ngay_san_xuat, b.han_su_dung,
+            d.so_luong_nhap, h.so_luong_thay_doi, h.ton_sau_giao_dich
+     FROM san_pham s
+     JOIN lo_hang b ON b.san_pham_id = s.id
+     JOIN chi_tiet_phieu_nhap d ON d.id = b.chi_tiet_phieu_nhap_id
+     JOIN phieu_nhap_kho p ON p.id = d.phieu_nhap_id
+     JOIN lich_su_kho h ON h.tham_chieu_id = p.id AND h.san_pham_id = s.id
+     WHERE s.id = ? AND p.ghi_chu = ?'
+);
+$initialStockResult->execute([$initialStockProductId, 'Nhập tồn ban đầu khi tạo sản phẩm']);
+$initialStockRow = $initialStockResult->fetch(PDO::FETCH_ASSOC);
+$assert(
+    $result['status'] === 201
+        && $initialReceiptCount === 1
+        && $initialStockRow !== false
+        && (int) $initialStockRow['so_luong_ton'] === 6
+        && (int) $initialStockRow['so_luong_con'] === 6
+        && (int) $initialStockRow['so_luong_nhap'] === 6
+        && (int) $initialStockRow['so_luong_thay_doi'] === 6
+        && (int) $initialStockRow['ton_sau_giao_dich'] === 6
+        && $initialStockRow['ngay_san_xuat'] === $pastDate
+        && $initialStockRow['han_su_dung'] === $initialStockBody['han_su_dung'],
+    'Creating with initial stock must atomically create receipt, detail, lot, history, and synchronized stock'
+);
+$validInitialStockStatus = $result['status'];
+$updateStockBody = [
+    'ten' => 'Sản phẩm tồn đầu kỳ hợp lệ',
+    'danh_muc_id' => 1,
+    'gia' => 6000,
+    'don_vi_tinh' => 'gói',
+    'so_luong_ton' => 99,
+];
+$result = $invoke(
+    [$productAdminController, 'update'],
+    'PUT',
+    '/api/admin/products/' . $initialStockProductId,
+    $updateStockBody,
+    [],
+    ['id' => (string) $initialStockProductId]
+);
+$assert(
+    $result['status'] === 422
+        && isset($result['body']['errors']['so_luong_ton'])
+        && (int) $pdo->query(
+            'SELECT so_luong_ton FROM san_pham WHERE id = ' . $initialStockProductId
+        )->fetchColumn() === 6
+        && (int) $pdo->query(
+            'SELECT SUM(so_luong_con) FROM lo_hang WHERE san_pham_id = ' . $initialStockProductId
+        )->fetchColumn() === 6,
+    'Product update must reject stock edits and leave both batch and shadow unchanged'
+);
+$editStockRejectedStatus = $result['status'];
+$zeroStockBody = [
+    'ten' => 'Sản phẩm mới không tồn',
+    'danh_muc_id' => 1,
+    'gia' => 6500,
+    'don_vi_tinh' => 'gói',
+    'so_luong_ton' => 0,
+];
+$receiptsBeforeZeroStock = (int) $pdo->query('SELECT COUNT(*) FROM phieu_nhap_kho')->fetchColumn();
+$result = $invoke(
+    [$productAdminController, 'create'],
+    'POST',
+    '/api/admin/products',
+    $zeroStockBody
+);
+$zeroStockId = (int) ($result['body']['data']['id'] ?? 0);
+$assert(
+    $result['status'] === 201
+        && (int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = ' . $zeroStockId)->fetchColumn() === 0
+        && (int) $pdo->query('SELECT COUNT(*) FROM lo_hang WHERE san_pham_id = ' . $zeroStockId)->fetchColumn() === 0
+        && (int) $pdo->query('SELECT COUNT(*) FROM phieu_nhap_kho')->fetchColumn() === $receiptsBeforeZeroStock,
+    'Creating with zero initial stock must not create a receipt or batch'
+);
+$zeroInitialStockStatus = $result['status'];
 $createProductBody['ten'] = 'Sản phẩm ngưỡng riêng';
 $createProductBody['muc_ton_toi_thieu'] = 3;
 $result = $invoke(
@@ -509,6 +666,34 @@ $assert(
     'Low-stock endpoint must include zero stock products under their threshold'
 );
 $lowStockStatus = $result['status'];
+
+$insertProduct->execute([901, 1, 'Audit sai cot', 'audit sai cot', 'Fixture', 'cái', 1000, 0, 1, 0]);
+$insertProduct->execute([902, 1, 'Audit thieu lo', 'audit thieu lo', 'Fixture', 'cái', 1000, 7, 1, 0]);
+$insertProduct->execute([903, 1, 'Audit chi lo het han', 'audit chi lo het han', 'Fixture', 'cái', 1000, 0, 1, 0]);
+$pdo->prepare(
+    'INSERT INTO lo_hang (san_pham_id, ngay_san_xuat, han_su_dung, so_luong_nhap, so_luong_con)
+     VALUES (901, ?, ?, 4, 4), (903, ?, ?, 3, 3)'
+)->execute([$pastDate, $laterDate, $pastDate, $pastDate]);
+$stockAudit = \App\Services\StockAuditService::report($pdo, $todayValue);
+$mismatchAuditIds = array_column(
+    $stockAudit['cot_ton_lech_ton_kha_dung']['san_pham'],
+    'id'
+);
+$missingLotAuditIds = array_column(
+    $stockAudit['ton_cot_duong_khong_co_lo']['san_pham'],
+    'id'
+);
+$expiredOnlyAuditIds = array_column(
+    $stockAudit['chi_co_lo_het_han']['san_pham'],
+    'id'
+);
+$assert(
+    in_array(901, $mismatchAuditIds, true)
+        && in_array(902, $missingLotAuditIds, true)
+        && in_array(903, $expiredOnlyAuditIds, true),
+    'Stock audit must independently detect stale shadow, positive shadow without batches, and expired-only stock'
+);
+$stockAuditStatus = 200;
 
 $result = $invoke(
     [$stockController, 'expiring'],
@@ -762,6 +947,11 @@ echo 'Inventory/product feature tests passed: '
     . '/' . $crossSellSelfStatus . '/' . $crossSellDuplicateStatus . '/' . $crossSellMissingStatus
     . ', threshold-default/create/update=' . $defaultThresholdStatus . '/'
     . $customThresholdCreateStatus . '/' . $thresholdUpdateStatus
+    . ', admin-customer-stock-consistency=200'
+    . ', initial-stock-missing-dates=' . $missingInitialStockDatesStatus
+    . ', initial-stock-create/edit-stock/zero-stock=' . $validInitialStockStatus . '/'
+    . $editStockRejectedStatus . '/' . $zeroInitialStockStatus
+    . ', stock-audit=' . $stockAuditStatus
     . ', low-stock=' . $lowStockStatus . ', expiring=' . $expiringStatus
     . ', invalid-expiring=' . $invalidExpiringStatus
     . ', receipt-manufacture-missing/future/expiry-order=' . $missingManufactureStatus . '/'

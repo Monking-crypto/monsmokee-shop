@@ -112,3 +112,12 @@ Tất cả API dưới đây là GET chỉ đọc, dùng `AdminMiddleware` (bao 
 
 Lịch sử kho biểu diễn biến động đã ghi, còn tồn bán được là ảnh chụp hiện thời của các lô hợp lệ. Vì vậy tổng số lượng biến động lịch sử không nhất thiết bằng tồn bán được nếu còn lô hết hạn hoặc phiếu nhập bị hủy; số tồn khả dụng hiện tại không được suy ra từ tổng lịch sử.
 
+## Bước 24 — Tồn kho Admin và tồn đầu kỳ
+
+| Luồng | Thành phần và invariant |
+|---|---|
+| Danh sách/chi tiết Admin | `so_luong_ton` giữ tương thích nhưng bằng tồn khả dụng; các field mới là `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`. Cùng `StockQuery` như phía khách/FEFO — [ProductAdminController.php:100](../backend/app/Controllers/Admin/ProductAdminController.php#L100), [StockQuery.php:39](../backend/app/Services/StockQuery.php#L39). |
+| Tạo sản phẩm có tồn ban đầu | Tồn dương bắt buộc ngày sản xuất và hạn sử dụng; sản phẩm, phiếu nhập, chi tiết, lô, lịch sử và cột tồn bản sao cùng transaction. Tồn bằng 0/bỏ qua không tạo lô — [ProductAdminController.php:202](../backend/app/Controllers/Admin/ProductAdminController.php#L202), [ProductAdminController.php:864](../backend/app/Controllers/Admin/ProductAdminController.php#L864). |
+| Sửa sản phẩm | Request có `so_luong_ton` trả `422` hướng dẫn dùng Nhập kho hoặc Điều chỉnh tồn — [ProductAdminController.php:632](../backend/app/Controllers/Admin/ProductAdminController.php#L632). |
+| Kiểm tra lệch | Chạy `php backend/scripts/stock_audit.php` hoặc `php backend/scripts/stock_audit.php --json`; CLI chỉ đọc, báo tồn cột lệch, tồn cột dương không có lô, sản phẩm chỉ còn lô hết hạn cùng gợi ý — [stock_audit.php](../backend/scripts/stock_audit.php), [StockAuditService.php](../backend/app/Services/StockAuditService.php). |
+

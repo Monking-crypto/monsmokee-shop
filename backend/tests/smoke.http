@@ -65,6 +65,7 @@
 @stockReceiptDate =
 @manufactureDate =
 @expiryDate =
+@initialProductStock = 0
 @minPrice =
 @maxPrice =
 @suggestionProductId =
@@ -690,7 +691,7 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
 {"trang_thai": 1}
 
-### Admin: tạo sản phẩm (tồn kho được khởi tạo bằng 0)
+### Bước 24 Admin: tạo sản phẩm; tồn 0 không tạo lô, tồn dương yêu cầu hai ngày lô
 # @name createAdminProduct
 POST http://localhost/monsmokee/backend/public/api/admin/products
 Content-Type: application/json
@@ -703,7 +704,10 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
   "don_vi_tinh": "gói",
   "mo_ta": "Sản phẩm dùng để kiểm thử quản trị",
   "anh": null,
-  "muc_ton_toi_thieu": 10
+  "muc_ton_toi_thieu": 10,
+  "so_luong_ton": {{initialProductStock}},
+  "ngay_san_xuat": "{{manufactureDate}}",
+  "han_su_dung": "{{expiryDate}}"
 }
 
 ### Xóa danh mục khi còn sản phẩm đang bán - phải trả 409 CATEGORY_HAS_PRODUCTS
@@ -714,13 +718,13 @@ GET http://localhost/monsmokee/backend/public/api/csrf
 DELETE http://localhost/monsmokee/backend/public/api/admin/categories/{{createAdminCategory.response.body.data.id}}
 X-CSRF-Token: {{csrfBeforeActiveCategoryDelete.response.body.data.csrf_token}}
 
-### Admin: tìm và lọc sản phẩm
+### Bước 24 Admin: tìm/lọc sản phẩm; so_luong_ton = so_luong_kha_dung
 GET http://localhost/monsmokee/backend/public/api/admin/products?q={{newProductName}}&category_id={{createAdminCategory.response.body.data.id}}&trang_thai=1&page=1&per_page=20
 
-### Admin: chi tiết sản phẩm
+### Bước 24 Admin: chi tiết gồm so_luong_kha_dung, so_luong_het_han, so_lo và các lô
 GET http://localhost/monsmokee/backend/public/api/admin/products/{{createAdminProduct.response.body.data.id}}
 
-### Admin: cập nhật sản phẩm (không gửi tồn kho hoặc hạn sử dụng)
+### Bước 24 Admin: cập nhật chỉ field sản phẩm; không gửi so_luong_ton/ngày lô
 PUT http://localhost/monsmokee/backend/public/api/admin/products/{{createAdminProduct.response.body.data.id}}
 Content-Type: application/json
 X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
@@ -904,6 +908,8 @@ X-CSRF-Token: {{csrfForAdmin.response.body.data.csrf_token}}
 
 ### Admin: chi tiết sản phẩm gồm tồn tổng và hạn gần nhất
 GET http://localhost/monsmokee/backend/public/api/admin/products/{{stockProductId}}
+
+# CLI chỉ đọc để đối chiếu tồn cột với các lô: php backend/scripts/stock_audit.php [--json]
 
 ### Admin: hủy phiếu khi toàn bộ lô còn nguyên số lượng
 POST http://localhost/monsmokee/backend/public/api/admin/stock-receipts/{{createStockReceipt.response.body.data.id}}/cancel

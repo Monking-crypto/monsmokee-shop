@@ -1027,16 +1027,22 @@ Ví dụ lỗi `409`:
 
 ## 23. Quản lý sản phẩm Admin
 
-Các API yêu cầu Admin đã xác thực OTP, cookie session và CSRF cho `POST`, `PUT`, `PATCH`, `DELETE`; mọi response API Admin dùng `Cache-Control: no-store`. Contract sản phẩm dùng `ten`, `danh_muc_id`, `gia`, `don_vi_tinh`, `mo_ta`, `anh`; tạo/sửa còn có thể nhận `muc_ton_toi_thieu` là số nguyên JSON từ `0` đến `2147483647`. Nếu bỏ qua khi tạo, giá trị mặc định lấy từ `business.php`; khi sửa, bỏ qua thì giữ nguyên. `gia` phải là JSON number nguyên dương (không nhận chuỗi hay số thập phân), tối đa `999999999` VND; response trả số nguyên để frontend tự định dạng. Response ảnh có `anh` (800×800) và `anh_thumb` (400×400). Nội dung HTML bị loại bỏ trước khi lưu. Trường tồn kho, ngày sản xuất, hạn sử dụng và trạng thái không nhận từ payload cập nhật; sản phẩm mới bắt đầu với tồn kho `0`. API từ chối các trường cũ `ten_san_pham`, `gia_ban`, `hinh_anh`, `nhom_con`, `huong_vi`, `dong_goi`; nếu các cột nhóm con/hương vị/đóng gói tồn tại trong CSDL thì không dùng/xóa dữ liệu đó.
+Các API yêu cầu Admin đã xác thực OTP, cookie session và CSRF cho `POST`, `PUT`, `PATCH`, `DELETE`; mọi response API Admin dùng `Cache-Control: no-store`. Contract sản phẩm dùng `ten`, `danh_muc_id`, `gia`, `don_vi_tinh`, `mo_ta`, `anh`; tạo/sửa còn có thể nhận `muc_ton_toi_thieu` là số nguyên JSON từ `0` đến `2147483647`. Nếu bỏ qua khi tạo, giá trị mặc định lấy từ `business.php`; khi sửa, bỏ qua thì giữ nguyên. `gia` phải là JSON number nguyên dương (không nhận chuỗi hay số thập phân), tối đa `999999999` VND; response trả số nguyên để frontend tự định dạng. Response ảnh có `anh` (800×800) và `anh_thumb` (400×400). Nội dung HTML bị loại bỏ trước khi lưu. Khi tạo, `so_luong_ton` tùy chọn (số nguyên JSON từ 0 đến 2147483647), mặc định 0; nếu lớn hơn 0 thì bắt buộc gửi `ngay_san_xuat` và `han_su_dung` hợp lệ. Tồn ban đầu được tạo thành phiếu nhập, chi tiết, lô và lịch sử kho trong cùng transaction. Khi sửa, không cho gửi `so_luong_ton`; dùng API Nhập kho hoặc Điều chỉnh tồn. Trạng thái không nhận từ payload cập nhật. API từ chối các trường cũ `ten_san_pham`, `gia_ban`, `hinh_anh`, `nhom_con`, `huong_vi`, `dong_goi`; nếu các cột nhóm con/hương vị/đóng gói tồn tại trong CSDL thì không dùng/xóa dữ liệu đó.
 
 ### `GET /api/admin/products`
 
 **Query tùy chọn:** `page` (mặc định 1), `per_page` (mặc định 20, tối đa 50), `q`, `category_id`, `trang_thai` (`0` hoặc `1`). Không lọc trạng thái thì trả cả sản phẩm đang bán và đang ẩn.
-**Response — 200:** `data.products` kèm `data.pagination`; mỗi sản phẩm có `id`, `danh_muc_id`, `ten_danh_muc`, `ten`, `gia` (JSON integer), `don_vi_tinh`, `mo_ta`, `anh`, `anh_thumb` (có thể `null` nếu ảnh được lưu nguyên bản khi GD chưa bật), `so_luong_ton`, `muc_ton_toi_thieu`, `trang_thai`. Chi tiết Admin bổ sung lô và hạn sử dụng.
+**Response — 200:** `data.products` kèm `data.pagination`; mỗi sản phẩm có `id`, `danh_muc_id`, `ten_danh_muc`, `ten`, `gia` (JSON integer), `don_vi_tinh`, `mo_ta`, `anh`, `anh_thumb` (có thể `null` nếu ảnh được lưu nguyên bản khi GD chưa bật), `so_luong_ton`, `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`, `muc_ton_toi_thieu`, `trang_thai`.
+
+Các field tồn kho cho giao diện Admin:
+- `so_luong_ton`: giữ tương thích, bằng `so_luong_kha_dung`, không đọc từ cột tồn cũ.
+- `so_luong_kha_dung`: tổng lượng còn lại trong các lô hợp lệ chưa hết hạn, dùng cùng điều kiện `StockQuery` như API khách/FEFO.
+- `so_luong_het_han`: tổng `so_luong_con` của các lô hợp lệ đã hết hạn; không cộng vào lượng bán được.
+- `so_lo`: số lô hợp lệ còn số lượng dương, gồm cả lô hết hạn.
 
 ### `GET /api/admin/products/{id}`
 
-Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho`, `han_su_dung_gan_nhat` và danh sách `lo_hang` còn tồn có số lượng từng lô; `404` nếu không tồn tại.
+Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho` (bằng `so_luong_kha_dung`), `so_luong_kha_dung`, `so_luong_het_han`, `so_lo`, `han_su_dung_gan_nhat` và danh sách `lo_hang` còn tồn có số lượng từng lô; `404` nếu không tồn tại.
 
 ### `POST /api/admin/products`
 
@@ -1050,16 +1056,27 @@ Trả các trường sản phẩm như danh sách, cùng `tong_ton_kho`, `han_su
   "don_vi_tinh": "gói",
   "mo_ta": "Mô tả sản phẩm",
   "anh": null,
-  "muc_ton_toi_thieu": 5
+  "muc_ton_toi_thieu": 5,
+  "so_luong_ton": 0
 }
 ```
 
-`muc_ton_toi_thieu` tùy chọn; nếu bỏ qua sẽ dùng `stock.low_stock_threshold_default` trong `backend/config/business.php`.
+`muc_ton_toi_thieu` tùy chọn; nếu bỏ qua sẽ dùng `stock.low_stock_threshold_default` trong `backend/config/business.php`. `so_luong_ton` tùy chọn; mặc định 0 và không tạo phiếu/lô. Nếu nhập số dương, body phải kèm ngày lô:
+
+```json
+{
+  "so_luong_ton": 12,
+  "ngay_san_xuat": "2026-11-01",
+  "han_su_dung": "2027-11-01"
+}
+```
+
+Ngày sản xuất không được ở tương lai; hạn sử dụng phải sau ngày sản xuất và còn hiệu lực. Thiếu/sai số lượng hoặc ngày trả `422`. Sản phẩm, phiếu nhập tồn đầu kỳ, dòng phiếu, lô và lịch sử kho được lưu atomically; tồn khả dụng và cột tồn bản sao được đồng bộ. `so_luong_ton: 0` không cần ngày và không tạo phiếu/lô.
 **Response — 201:** `{"success":true,"message":"Đã tạo sản phẩm","data":{"id":25},"errors":null}`
 
 ### `PUT /api/admin/products/{id}`
 
-Nhận các trường dữ liệu giống API tạo sản phẩm; `muc_ton_toi_thieu` tùy chọn, nếu bỏ qua thì giữ nguyên. Không thay đổi tồn kho hoặc ngày sản xuất/hạn sử dụng.
+Nhận các trường dữ liệu sản phẩm như API tạo; `muc_ton_toi_thieu` tùy chọn, nếu bỏ qua thì giữ nguyên. `so_luong_ton` không được nhận khi sửa; nếu có, trả `422` hướng dẫn dùng Nhập kho hoặc Điều chỉnh tồn. Không thay đổi tồn kho hoặc ngày sản xuất/hạn sử dụng.
 **Response — 200:** `{"success":true,"message":"Đã cập nhật sản phẩm","data":{"id":25},"errors":null}`
 
 ### `PUT /api/admin/products/{id}/cross-sell`
