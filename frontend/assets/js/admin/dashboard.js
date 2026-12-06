@@ -3,6 +3,7 @@ import { api } from '../core/api.js';
 import { escapeHtml, qs } from '../core/ui.js';
 import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
 import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS } from '../core/constants.js';
+import { getAdminStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
 
@@ -24,7 +25,10 @@ function render(data) {
     ['Sản phẩm cận hạn', Number(kpi.san_pham_can_han) || 0, 'bi-hourglass-split'],
   ];
   const orders = Array.isArray(data.don_hang_moi) ? data.don_hang_moi : [];
-  const low = Array.isArray(data.canh_bao_kho?.sap_het) ? data.canh_bao_kho.sap_het : [];
+  const low = Array.isArray(data.canh_bao_kho?.sap_het) ? data.canh_bao_kho.sap_het.map((product) => ({
+    ...product,
+    so_luong_kha_dung: product.so_luong_kha_dung ?? product.so_luong_ton,
+  })) : [];
   const expiring = Array.isArray(data.canh_bao_kho?.can_han) ? data.canh_bao_kho.can_han : [];
   const promo = data.khuyen_mai || {};
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Tổng quan</div>
@@ -43,7 +47,7 @@ function render(data) {
             <td>${formatVnd(order.tong)}</td><td><span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></td><td>${formatDateTime(order.created_at)}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="admin-empty">Chưa có đơn hàng.</div>'}</section>
       <section class="admin-panel"><h2>Cảnh báo kho</h2>
-        <h3>Sắp hết hàng</h3>${low.length ? `<ul class="admin-alert-list">${low.map((product) => `<li><span>${escapeHtml(product.ten_san_pham)}</span><strong>Còn ${Number(product.so_luong_ton) || 0}</strong></li>`).join('')}</ul>` : '<p class="admin-empty">Không có sản phẩm sắp hết.</p>'}
+        <h3>Sắp hết hàng</h3>${low.length ? `<ul class="admin-alert-list">${low.map((product) => `<li><span>${escapeHtml(product.ten_san_pham)}</span><strong>Còn ${getAdminStock(product).available ?? '—'}</strong></li>`).join('')}</ul>` : '<p class="admin-empty">Không có sản phẩm sắp hết.</p>'}
         <h3>Cận hạn (≤10 ngày)</h3>${expiring.length ? `<ul class="admin-alert-list">${expiring.map((product) => `<li><span>${escapeHtml(product.ten_san_pham)} <small>HSD ${formatDate(product.hsd)}</small></span><strong>${Number(product.near_expiry_days)} ngày</strong></li>`).join('')}</ul>` : '<p class="admin-empty">Không có hàng cận hạn.</p>'}</section>
       <section class="admin-panel"><h2>Khuyến mãi</h2><div class="admin-promo-status">
         <strong>${escapeHtml(promo.ten || 'Siêu sale Thứ 6')}</strong>

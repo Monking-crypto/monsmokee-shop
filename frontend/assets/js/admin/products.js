@@ -1,9 +1,11 @@
 // products.js - quản lý sản phẩm theo API quản trị
-import { api, ApiError } from '../core/api.js';
+import { api, ApiError, serverNow } from '../core/api.js';
 import { debounce, escapeHtml, qs, toast } from '../core/ui.js';
-import { formatVnd } from '../core/format.js';
+import { formatVnd, toApiDate } from '../core/format.js';
 import { imageUrl } from '../core/catalog.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { mountDateField } from '../components/date-field.js';
+import { getAdminStock, validateInitialStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
 const PAGE_SIZE = 20;
@@ -17,6 +19,8 @@ let imageFile = null;
 let previewUrl = '';
 let saving = false;
 let productLoadSequence = 0;
+let manufactureDateField;
+let expiryDateField;
 
 function renderShell() {
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Sản phẩm</div>
@@ -36,8 +40,25 @@ function renderShell() {
           ${field('don_vi_tinh', 'Đơn vị tính *', 'text', 'Ví dụ: gói, chai, hộp', 'maxlength="30"')}
           <label class="admin-field admin-field--wide">Mô tả<textarea name="mo_ta" rows="3" maxlength="10000"></textarea><small data-error="mo_ta"></small></label>
           <label class="admin-field admin-field--wide">Ảnh sản phẩm (JPG, PNG, WebP; tối đa 2MB)<input id="product-image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"><small data-error="image"></small><img id="product-image-preview" class="admin-image-preview" alt="Ảnh xem trước" hidden></label>
+          <label id="product-initial-stock-field" class="admin-field admin-field--wide">Tồn kho ban đầu
+            <input name="so_luong_ton" type="number" min="0" max="2147483647" step="1" value="0" required>
+            <small data-error="so_luong_ton"></small>
+          </label>
+          <div id="product-initial-lot-fields" class="admin-form-grid admin-product-initial-lots admin-field--wide" hidden>
+            <label class="admin-field">Ngày sản xuất *<div id="product-date-ngay_san_xuat"></div><small data-error="ngay_san_xuat"></small></label>
+            <label class="admin-field">Hạn sử dụng *<div id="product-date-han_su_dung"></div><small data-error="han_su_dung"></small></label>
+          </div>
+          <div id="product-stock-summary" class="admin-field admin-field--wide admin-product-stock-summary" hidden></div>
         </div><div class="admin-modal__actions"><button type="button" class="admin-button" data-modal-close>Hủy</button><button id="save-product" type="submit" class="ms-btn ms-btn--green">Lưu sản phẩm</button></div>
       </form></section></div>`;
+  const today = toApiDate(serverNow());
+  manufactureDateField = mountDateField(qs('#product-date-ngay_san_xuat'), {
+    name: 'ngay_san_xuat', label: 'Ngày sản xuất', required: true, max: today,
+  });
+  expiryDateField = mountDateField(qs('#product-date-han_su_dung'), {
+    name: 'han_su_dung', label: 'Hạn sử dụng', required: true,
+  });
+  updateInitialStockBounds();
   bindShell();
 }
 
@@ -54,6 +75,9 @@ function bindShell() {
   qs('#add-product').addEventListener('click', () => openForm());
   qs('#product-form').addEventListener('submit', saveProduct);
   qs('#product-form').elements.gia.addEventListener('input', formatPriceInput);
+  qs('#product-form').elements.so_luong_ton.addEventListener('input', updateInitialStockFields);
+  manufactureDateField.addEventListener('change', updateInitialStockBounds);
+  expiryDateField.addEventListener('change', () => setError('han_su_dung', ''));
   qs('#product-image').addEventListener('change', previewImage);
   qs('#product-modal').addEventListener('click', (event) => {
     if (event.target.closest('[data-modal-close]')) closeForm();
@@ -86,9 +110,17 @@ function formatPriceInput(event) {
 function renderTable() {
   const rows = products.map((product) => {
     const visible = Number(product.trang_thai) === 1;
+    const stock = getAdminStock(product);
+    const stockValue = stock.available === null ? '—' : stock.available;
+    const expiredNote = stock.expired > 0
+      ? `<small class="admin-product-expired-note">${stock.expired} đã hết hạn</small>`
+      : '';
+    const restockNote = stock.available === 0
+      ? '<small class="admin-product-restock-note">Hết hàng: vào Nhập kho nhập lô có hạn sử dụng còn xa để bán lại. <a href="kho-nhap-hang.html">Mở Nhập kho</a></small>'
+      : '';
     return `<tr><td><img class="admin-product-thumb" src="${escapeHtml(imageUrl(product.anh_thumb || product.anh))}" alt="" loading="lazy" decoding="async"></td>
       <td>${escapeHtml(product.ten)}</td><td>${escapeHtml(product.ten_danh_muc || categories.find((category) => Number(category.id) === Number(product.danh_muc_id))?.ten_danh_muc || '')}</td>
-      <td>${formatVnd(product.gia)}</td><td>${Number(product.so_luong_ton) || 0}</td>
+      <td>${formatVnd(product.gia)}</td><td><span>${stockValue}</span>${expiredNote}${restockNote}</td>
       <td><span class="admin-status${visible ? '' : ' is-hidden'}">${visible ? 'Đang hiển thị' : 'Đang ẩn'}</span></td>
       <td class="admin-table-actions"><button type="button" class="admin-button" data-edit="${product.id}">Sửa</button>
         <button type="button" class="admin-button" data-visibility="${product.id}">${visible ? 'Ẩn' : 'Hiện'}</button>
@@ -105,6 +137,9 @@ function renderTable() {
 
 function clearErrors() {
   qs('#product-form').querySelectorAll('[data-error]').forEach((element) => { element.textContent = ''; });
+  qs('#product-form').querySelectorAll('[aria-invalid="true"]').forEach((element) => {
+    element.setAttribute('aria-invalid', 'false');
+  });
 }
 
 function setError(key, message) {
@@ -133,6 +168,26 @@ function openForm(product = null) {
   form.elements.gia.value = product?.gia ? Number(product.gia).toLocaleString('vi-VN') : '';
   form.elements.don_vi_tinh.value = product?.don_vi_tinh || '';
   form.elements.mo_ta.value = product?.mo_ta || '';
+  form.elements.so_luong_ton.value = '0';
+  qs('#product-initial-stock-field').hidden = Boolean(product);
+  qs('#product-initial-lot-fields').hidden = true;
+  const stockSummary = qs('#product-stock-summary');
+  stockSummary.hidden = !product;
+  if (product) {
+    const stock = getAdminStock(product);
+    const available = stock.available === null ? '—' : stock.available;
+    const expired = stock.expired > 0 ? `<small class="admin-product-expired-note">${stock.expired} đã hết hạn</small>` : '';
+    const outOfStock = stock.available === 0
+      ? '<p class="admin-product-restock-note">Hết hàng: vào Nhập kho nhập lô có hạn sử dụng còn xa để bán lại.</p>'
+      : '';
+    stockSummary.innerHTML = `<strong>Tồn kho khả dụng: ${available}</strong>
+      <span>Số lô: ${stock.lots === null ? '—' : stock.lots}</span>${expired}${outOfStock}
+      <a class="admin-button" href="kho-nhap-hang.html">Đi tới Nhập kho</a>`;
+  } else {
+    stockSummary.innerHTML = '';
+  }
+  manufactureDateField.value = '';
+  expiryDateField.value = '';
   qs('#product-form-title').textContent = product ? 'Sửa sản phẩm' : 'Thêm sản phẩm';
   qs('#save-product').textContent = product ? 'Lưu thay đổi' : 'Lưu sản phẩm';
   const preview = qs('#product-image-preview');
@@ -187,7 +242,71 @@ function readForm() {
   if (!unit) errors.don_vi_tinh = 'Vui lòng nhập đơn vị tính.';
   if (unit.length > 30) errors.don_vi_tinh = 'Đơn vị tính không được vượt quá 30 ký tự.';
   if (description.length > 10000) errors.mo_ta = 'Mô tả không được vượt quá 10.000 ký tự.';
-  return { values: { ten: name, danh_muc_id: categoryId, gia: price, don_vi_tinh: unit, mo_ta: description || null }, errors };
+  const values = { ten: name, danh_muc_id: categoryId, gia: price, don_vi_tinh: unit, mo_ta: description || null };
+  if (!editingProduct) {
+    const stockText = form.elements.so_luong_ton.value.trim();
+    const initialStock = Number(stockText);
+    if (stockText) {
+      const stockErrors = validateInitialStock(
+        initialStock,
+        manufactureDateField.value,
+        expiryDateField.value,
+        toApiDate(serverNow()),
+      );
+      Object.assign(errors, stockErrors);
+    } else {
+      errors.so_luong_ton = 'Vui lòng nhập tồn kho ban đầu.';
+    }
+    if (!errors.so_luong_ton) {
+      values.so_luong_ton = initialStock;
+      if (initialStock > 0) {
+        manufactureDateField.validate();
+        expiryDateField.validate();
+        const manufactureDate = manufactureDateField.value;
+        const expiryDate = expiryDateField.value;
+        if (!errors.ngay_san_xuat && !errors.han_su_dung) {
+          values.ngay_san_xuat = manufactureDate;
+          values.han_su_dung = expiryDate;
+        }
+      }
+    }
+  }
+  return { values, errors };
+}
+
+function nextIsoDate(value) {
+  if (!value) return '';
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+function updateInitialStockBounds() {
+  const today = toApiDate(serverNow());
+  manufactureDateField?.setBounds({ max: today });
+  const manufactureDate = manufactureDateField?.value;
+  const lowerDate = manufactureDate && manufactureDate > today ? manufactureDate : today;
+  expiryDateField?.setBounds({ min: nextIsoDate(lowerDate) });
+}
+
+function updateInitialStockFields() {
+  const raw = qs('#product-form').elements.so_luong_ton.value.trim();
+  const quantity = Number(raw);
+  const showDates = !editingProduct && raw !== '' && Number.isSafeInteger(quantity) && quantity > 0;
+  qs('#product-initial-lot-fields').hidden = !showDates;
+  if (!showDates) {
+    manufactureDateField.value = '';
+    expiryDateField.value = '';
+    setError('ngay_san_xuat', '');
+    setError('han_su_dung', '');
+  }
+  updateInitialStockBounds();
+}
+
+function focusField(name) {
+  if (name === 'ngay_san_xuat') manufactureDateField.focus();
+  else if (name === 'han_su_dung') expiryDateField.focus();
+  else qs(`#product-form [name="${name}"]`)?.focus();
 }
 
 async function saveProduct(event) {
@@ -198,7 +317,7 @@ async function saveProduct(event) {
   Object.entries(errors).forEach(([key, message]) => setError(key, message));
   const firstError = Object.keys(errors)[0];
   if (firstError) {
-    qs(`#product-form [name="${firstError}"]`)?.focus();
+    focusField(firstError);
     return;
   }
 

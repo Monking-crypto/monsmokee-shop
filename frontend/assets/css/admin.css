@@ -76,6 +76,15 @@
 .admin-table th{background:#f7faf8;color:#526259;font-size:var(--fs-xs)}
 .admin-table tbody tr:last-child td{border-bottom:0}
 .admin-product-thumb{width:48px;height:48px;object-fit:cover;border-radius:6px;background:var(--ms-green-soft)}
+.admin-product-expired-note,.admin-product-restock-note{display:block;max-width:320px;margin-top:4px;white-space:normal;font-size:var(--fs-xs);font-weight:500;line-height:1.45}
+.admin-product-expired-note{color:#8a4b08}
+.admin-product-restock-note{color:var(--ms-red)}
+.admin-product-restock-note a{font-weight:700;text-decoration:underline}
+.admin-product-stock-summary{gap:7px;padding:12px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);background:#f7faf8}
+.admin-product-stock-summary>strong{font-size:var(--fs-sm)}
+.admin-product-stock-summary>span{color:var(--ms-muted);font-size:var(--fs-xs)}
+.admin-product-initial-lots{grid-template-columns:repeat(2,minmax(0,1fr))}
+.admin-product-initial-lots[hidden]{display:none}
 .admin-table-actions{display:flex;gap:6px}
 .admin-status{display:inline-flex;padding:4px 8px;border-radius:var(--ms-radius-pill);background:var(--ms-green-soft);color:var(--ms-green-dark);font-size:var(--fs-xs);font-weight:700}
 .admin-status.is-hidden{background:#eef0ef;color:#67736b}

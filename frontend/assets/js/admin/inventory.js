@@ -3,6 +3,7 @@ import { escapeHtml, qs, toast } from '../core/ui.js';
 import { formatDate, formatDateTime, formatVnd, normalizeKeyword, toApiDate } from '../core/format.js';
 import { labelOf, STOCK_REFERENCE_LABELS, STOCK_TRANSACTION_LABELS } from '../core/constants.js';
 import { mountDateField } from '../components/date-field.js';
+import { getAdminStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
 const page = document.body.dataset.page;
@@ -63,7 +64,7 @@ function renderStockIn(products) {
         <label class="admin-field admin-stock-in__half">Nhà cung cấp<input name="nha_cung_cap" type="text" maxlength="150"></label>
         <label class="admin-field admin-stock-in__half">Số lô<input name="so_lo" type="text" maxlength="100" required><small data-error="so_lo"></small></label>
         <label class="admin-field admin-field--wide">Sản phẩm<select name="san_pham_id" required><option value="">Chọn sản phẩm</option>${products.map((product) =>
-          `<option value="${Number(product.id)}">${escapeHtml(productName(product))} — tồn ${Number(product.so_luong_ton) || 0}</option>`).join('')}</select><small data-error="san_pham_id"></small></label>
+          `<option value="${Number(product.id)}">${escapeHtml(productName(product))} — tồn khả dụng ${getAdminStock(product).available ?? '—'}</option>`).join('')}</select><small data-error="san_pham_id"></small></label>
         <label class="admin-field admin-stock-in__half">Số lượng nhập<input name="so_luong" type="number" min="1" step="1" value="1" required><small data-error="so_luong"></small></label>
         <label class="admin-field admin-stock-in__half">Giá nhập / đơn vị<div class="admin-money-input"><input name="gia_nhap" type="text" inputmode="numeric" autocomplete="off" placeholder="0" required><span aria-hidden="true">đ</span></div><small data-error="gia_nhap"></small></label>
         <div class="admin-stock-in__date-row">
@@ -77,8 +78,15 @@ function renderStockIn(products) {
     </section>
     <section class="admin-panel admin-stock-summary"><h2>Tồn kho hiện tại</h2>
       <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Tồn kho</th><th>Trạng thái</th></tr></thead>
-      <tbody>${products.slice(0, 20).map((product) => `<tr><td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.category_name || '—')}</td>
-        <td>${Number(product.so_luong_ton) || 0}</td><td><span class="admin-status ${Number(product.so_luong_ton) <= 10 ? 'is-hidden' : ''}">${Number(product.so_luong_ton) <= 10 ? 'Sắp hết' : 'Đủ hàng'}</span></td></tr>`).join('')}</tbody></table></div></section>`;
+      <tbody>${products.slice(0, 20).map((product) => {
+        const stock = getAdminStock(product);
+        const available = stock.available;
+        const threshold = stock.threshold ?? 10;
+        const low = available !== null && available <= threshold;
+        const status = available === null ? 'Chưa có dữ liệu' : low ? 'Sắp hết' : 'Đủ hàng';
+        return `<tr><td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.category_name || '—')}</td>
+          <td>${available ?? '—'}</td><td><span class="admin-status ${low ? 'is-hidden' : ''}">${status}</span></td></tr>`;
+      }).join('')}</tbody></table></div></section>`;
   const form = qs('#stock-in-form');
   const receiptDate = mountDateField(qs('#stock-date-ngay_nhap'), {
     name: 'ngay_nhap', label: 'Ngày nhập', value: today, required: true, max: today,
@@ -243,9 +251,12 @@ async function renderAlerts() {
     api.get('/admin/batches?expiring_within_days=10'),
   ]);
   if (!Array.isArray(batchesData.batches)) throw new Error('Dữ liệu lô hàng không hợp lệ.');
-  const low = products.filter((product) => Number(product.so_luong_ton) <= 10);
+  const low = products.filter((product) => {
+    const stock = getAdminStock(product);
+    return stock.available !== null && stock.available <= (stock.threshold ?? 10);
+  });
   const rows = (items, type) => items.map((item) => `<tr><td>${escapeHtml(item.ten_san_pham || productName(item))}</td>
-    <td>${type === 'stock' ? `Còn ${Number(item.so_luong_ton) || 0}` : `Còn ${Number(item.so_luong_con) || 0}`}</td>
+    <td>${type === 'stock' ? `Còn ${getAdminStock(item).available ?? '—'}` : `Còn ${Number(item.so_luong_con) || 0}`}</td>
     <td>${type === 'stock' ? '—' : formatDate(item.han_su_dung)}</td></tr>`).join('');
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Kho <span>/</span> Cảnh báo kho</div>
     <section class="admin-panel admin-stock-alerts"><div class="admin-panel__head"><div><h2>Sản phẩm sắp hết hàng</h2><p class="admin-muted">Ngưỡng cảnh báo: còn tối đa 10 sản phẩm.</p></div><strong>${low.length} mặt hàng</strong></div>

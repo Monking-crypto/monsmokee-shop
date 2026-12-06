@@ -2,6 +2,20 @@
 import { normalizeKeyword } from './format.js';
 import { CONFIG } from './config.js';
 
+function validYmd(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return false;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.getUTCFullYear() === Number(match[1])
+    && date.getUTCMonth() + 1 === Number(match[2])
+    && date.getUTCDate() === Number(match[3]);
+}
+
+function localToday() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 const CATS = [
   ['banh-keo', 'Bánh kẹo', 'cookie', ['Bánh quy', 'Kẹo', 'Snack', 'Bánh ngọt']],
   ['mi-goi', 'Mì gói', 'cup-hot', ['Mì ăn liền', 'Hủ tiếu', 'Miến', 'Phở và bún ăn liền', 'Nui', 'Mì Ý']],
@@ -218,6 +232,11 @@ function uniqueCategorySlug(name, categories, exceptId = null) {
 }
 function adminProduct(product) {
   const category = allCategories().find((item) => Number(item.id) === Number(product.danh_muc_id));
+  const available = Number(product.so_luong_kha_dung ?? product.so_luong_ton);
+  const expired = Number(product.so_luong_het_han) || 0;
+  const lots = Number(product.so_lo ?? (Array.isArray(product.lo_hang)
+    ? product.lo_hang.filter((batch) => Number(batch.so_luong_con) > 0).length
+    : available > 0 ? 1 : 0)) || 0;
   return {
     ...product,
     ten: product.ten || product.ten_san_pham,
@@ -225,6 +244,14 @@ function adminProduct(product) {
     gia: Number(product.gia ?? product.gia_ban) || 0,
     anh: product.anh || product.hinh_anh || null,
     anh_thumb: product.anh_thumb || product.hinh_anh || null,
+    so_luong_kha_dung: Number.isSafeInteger(available) && available >= 0 ? available : 0,
+    so_luong_het_han: Number.isSafeInteger(expired) && expired >= 0 ? expired : 0,
+    so_lo: lots,
+    muc_ton_toi_thieu: product.muc_ton_toi_thieu == null
+      ? 10
+      : Number.isSafeInteger(Number(product.muc_ton_toi_thieu))
+        ? Number(product.muc_ton_toi_thieu)
+        : 10,
     trang_thai: product.trang_thai === 'an' || Number(product.trang_thai) === 0 ? 0 : 1,
   };
 }
@@ -321,8 +348,11 @@ function dashboardData() {
     return current.getFullYear() === date.getFullYear() && current.getMonth() === date.getMonth() && current.getDate() === date.getDate();
   };
   const completed = orders.filter((order) => order.trang_thai === 'thanh_cong');
-  const lowStockAll = products.filter((product) => Number(product.so_luong_ton) <= 10);
-  const lowStock = lowStockAll.slice(0, 8);
+  const lowStockAll = products.filter((product) => {
+    const stock = adminProduct(product);
+    return stock.so_luong_kha_dung <= stock.muc_ton_toi_thieu;
+  });
+  const lowStock = lowStockAll.slice(0, 8).map(adminProduct);
   const expiring = nearExpiryProducts().slice(0, 8);
   const revenueForDays = (days) => Array.from({ length: days }, (_, index) => {
     const date = new Date(); date.setDate(date.getDate() - (days - 1 - index));
@@ -370,7 +400,14 @@ function home() {
 }
 
 function publicProduct(product) {
-  const { so_luong_ton, ...data } = product;
+  const {
+    so_luong_ton,
+    so_luong_kha_dung,
+    so_luong_het_han,
+    so_lo,
+    lo_hang,
+    ...data
+  } = product;
   return {
     ...data,
     con_hang: typeof product.con_hang === 'boolean'
@@ -782,6 +819,24 @@ export async function handle(method, path, body = {}) {
   }
   if (route === '/admin/products' && method === 'POST') {
     const all = allProducts();
+    const initialStock = body.so_luong_ton ?? 0;
+    const errors = {};
+    if (typeof initialStock !== 'number' || !Number.isSafeInteger(initialStock)
+      || initialStock < 0 || initialStock > 2147483647) {
+      errors.so_luong_ton = 'so_luong_ton phải là số nguyên JSON từ 0 đến giới hạn kho';
+    } else if (initialStock > 0) {
+      const manufactureDate = String(body.ngay_san_xuat || '');
+      const expiryDate = String(body.han_su_dung || '');
+      const today = localToday();
+      if (!validYmd(manufactureDate)) errors.ngay_san_xuat = 'ngay_san_xuat là bắt buộc theo định dạng YYYY-MM-DD';
+      else if (manufactureDate > today) errors.ngay_san_xuat = 'Ngày sản xuất không được ở tương lai';
+      if (!validYmd(expiryDate)) errors.han_su_dung = 'han_su_dung là bắt buộc theo định dạng YYYY-MM-DD';
+      else if (expiryDate <= today) errors.han_su_dung = 'Hạn sử dụng phải còn hiệu lực';
+      else if (validYmd(manufactureDate) && expiryDate <= manufactureDate) {
+        errors.han_su_dung = 'Hạn sử dụng phải sau ngày sản xuất';
+      }
+    }
+    if (Object.keys(errors).length) return fail(422, 'Dữ liệu sản phẩm không hợp lệ', errors);
     const product = {
       id: Math.max(0, ...all.map((p) => Number(p.id))) + 1,
       ten: String(body.ten || '').trim(),
@@ -795,7 +850,17 @@ export async function handle(method, path, body = {}) {
       anh: body.anh || null,
       anh_thumb: null,
       hinh_anh: body.anh || 'assets/img/placeholder-product.svg',
-      so_luong_ton: 0,
+      so_luong_ton: initialStock,
+      so_luong_het_han: 0,
+      so_lo: initialStock > 0 ? 1 : 0,
+      ...(initialStock > 0 ? {
+        lo_hang: [{
+          ngay_san_xuat: String(body.ngay_san_xuat),
+          han_su_dung: String(body.han_su_dung),
+          so_luong_nhap: initialStock,
+          so_luong_con: initialStock,
+        }],
+      } : {}),
       trang_thai: 'dang_ban',
       phan_tram_giam: 0,
       luot_ban: 0,
@@ -804,6 +869,11 @@ export async function handle(method, path, body = {}) {
     return ok({ id: product.id }, 'Đã tạo sản phẩm');
   }
   if (/^\/admin\/products\/\d+$/.test(route) && method === 'PUT') {
+    if (Object.prototype.hasOwnProperty.call(body, 'so_luong_ton')) {
+      return fail(422, 'Không sửa tồn tại đây; dùng Nhập kho hoặc Điều chỉnh tồn', {
+        so_luong_ton: 'Không sửa tồn tại đây; dùng Nhập kho hoặc Điều chỉnh tồn',
+      });
+    }
     const id = Number(route.split('/').pop()), all = allProducts();
     const index = all.findIndex((p) => p.id === id);
     if (index < 0) return fail(404, 'Không tìm thấy sản phẩm');
@@ -948,7 +1018,7 @@ export async function handle(method, path, body = {}) {
       || !/^\d{4}-\d{2}-\d{2}$/.test(promotion.ngay_ket_thuc)) return fail(422, 'Dữ liệu khuyến mãi không hợp lệ');
     const selected = [...new Set((body.san_pham_ids || []).map(Number))].filter(Number.isInteger).slice(0, 10);
     promotion.manualIds = selected;
-    const eligible = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product));
+    const eligible = allProducts().filter((product) => adminProduct(product).so_luong_kha_dung > 0 && productIsVisible(product));
     const random = eligible.filter((product) => !selected.includes(Number(product.id)))
       .sort(() => Math.random() - 0.5).slice(0, 10 - selected.length).map((product) => Number(product.id));
     promotion.productIds = [...selected, ...random];
@@ -972,7 +1042,7 @@ export async function handle(method, path, body = {}) {
             id: productId,
             ten_san_pham: product.ten_san_pham,
             la_chon_thu_cong: promotion.manualIds.includes(productId),
-            hop_le: Number(product.so_luong_ton) > 0 && productIsVisible(product),
+            hop_le: adminProduct(product).so_luong_kha_dung > 0 && productIsVisible(product),
           } : null;
         }).filter(Boolean),
         warning: null,
@@ -987,7 +1057,7 @@ export async function handle(method, path, body = {}) {
       promotion.ngay_ket_thuc = String(body.ngay_ket_thuc || promotion.ngay_ket_thuc);
       promotion.trang_thai = Number(body.trang_thai) || 0;
       promotion.manualIds = [...new Set((body.san_pham_ids || []).map(Number))].filter(Number.isInteger).slice(0, 10);
-      const eligible = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product));
+      const eligible = allProducts().filter((product) => adminProduct(product).so_luong_kha_dung > 0 && productIsVisible(product));
       const random = eligible.filter((product) => !promotion.manualIds.includes(Number(product.id)))
         .sort(() => Math.random() - 0.5).slice(0, 10 - promotion.manualIds.length).map((product) => Number(product.id));
       promotion.productIds = [...promotion.manualIds, ...random];
@@ -997,7 +1067,7 @@ export async function handle(method, path, body = {}) {
     }
     if (subroute === 'random-products' && method === 'POST') {
       promotion.manualIds = [];
-      promotion.productIds = allProducts().filter((product) => Number(product.so_luong_ton) > 0 && productIsVisible(product))
+      promotion.productIds = allProducts().filter((product) => adminProduct(product).so_luong_kha_dung > 0 && productIsVisible(product))
         .sort(() => Math.random() - 0.5).slice(0, 10).map((product) => Number(product.id));
       promotion.so_san_pham_da_chon = promotion.productIds.length;
       promotion.che_do_chon_sp = 'NGAU_NHIEN';

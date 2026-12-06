@@ -3,6 +3,7 @@ import { escapeHtml, qs, toast } from '../core/ui.js';
 import { formatVnd, fromApiDate, normalizeKeyword, toApiDate } from '../core/format.js';
 import { mountDateField } from '../components/date-field.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { getAdminStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
 let products = [];
@@ -83,8 +84,12 @@ function render() {
           <input id="promotion-search" type="search" placeholder="Tìm sản phẩm" aria-label="Tìm sản phẩm khuyến mãi"></div>
       </form>
       <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Chọn</th><th>Sản phẩm</th><th>Danh mục</th><th>Giá bán</th><th>Tồn kho</th></tr></thead>
-      <tbody>${products.map((product) => `<tr data-promotion-row><td><input type="checkbox" data-promotion-product="${Number(product.id)}" ${selected.has(Number(product.id)) ? 'checked' : ''} aria-label="Chọn ${escapeHtml(productName(product))}"></td>
-        <td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.ten_danh_muc || '')}</td><td>${formatVnd(productPrice(product))}</td><td>${Number(product.so_luong_ton) || 0}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${products.map((product) => {
+        const stock = getAdminStock(product);
+        const expiryNote = stock.expired > 0 ? `<small class="admin-product-expired-note">${stock.expired} đã hết hạn</small>` : '';
+        return `<tr data-promotion-row><td><input type="checkbox" data-promotion-product="${Number(product.id)}" ${selected.has(Number(product.id)) ? 'checked' : ''} aria-label="Chọn ${escapeHtml(productName(product))}"></td>
+          <td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.ten_danh_muc || '')}</td><td>${formatVnd(productPrice(product))}</td><td>${stock.available ?? '—'}${expiryNote}</td></tr>`;
+      }).join('')}</tbody></table></div>
     </section>`;
   root.querySelectorAll('[data-promotion-product]').forEach((box) => box.addEventListener('change', updateSelection));
   bindPromotionDateInputs(current.ngay_bat_dau || startDisplay, current.ngay_ket_thuc || endDisplay);
@@ -164,7 +169,7 @@ async function load() {
 
 async function chooseRandom() {
   if (!promotion) {
-    const candidates = products.filter((product) => Number(product.so_luong_ton) > 0
+    const candidates = products.filter((product) => getAdminStock(product).available > 0
       && Number(product.trang_thai) === 1);
     selectedIds = candidates.sort(() => Math.random() - 0.5).slice(0, 10)
       .map((product) => Number(product.id));
