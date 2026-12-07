@@ -20,9 +20,9 @@
 .checkout-section h2,.checkout-summary h2{margin:0;font-size:var(--fs-md);font-weight:700}
 .checkout-section .field{margin:0}
 .checkout-section .field label span,.checkout-hint{color:var(--ms-muted);font-size:var(--fs-xs);font-weight:400}
-.checkout-section input,.checkout-section textarea{width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);font:inherit}
+.checkout-section input:not([type="radio"]),.checkout-section textarea{width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);font:inherit}
 .checkout-section textarea{resize:vertical}
-.checkout-section input:focus,.checkout-section textarea:focus{outline:none;border-color:var(--ms-green);box-shadow:0 0 0 3px var(--ms-green-soft)}
+.checkout-section input:not([type="radio"]):focus,.checkout-section textarea:focus{outline:none;border-color:var(--ms-green);box-shadow:0 0 0 3px var(--ms-green-soft)}
 .checkout-area{margin:0;color:var(--ms-text);font-size:var(--fs-sm)}
 .checkout-payment{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:var(--ms-radius-sm);background:var(--ms-green-soft);color:var(--ms-green-dark);font-size:var(--fs-sm);font-weight:600}
 .checkout-payment i{font-size:1.15rem}
