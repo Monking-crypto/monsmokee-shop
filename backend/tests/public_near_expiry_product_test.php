@@ -32,6 +32,12 @@ $pdo->exec(
         trang_thai INTEGER NOT NULL,
         ngay_tao TEXT
     );
+    CREATE TABLE danh_gia (
+        id INTEGER PRIMARY KEY,
+        san_pham_id INTEGER NOT NULL,
+        so_sao INTEGER NOT NULL,
+        trang_thai_hien_thi INTEGER NOT NULL
+    );
     CREATE TABLE lo_hang (
         id INTEGER PRIMARY KEY,
         san_pham_id INTEGER NOT NULL,

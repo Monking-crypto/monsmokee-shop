@@ -101,6 +101,9 @@ $pdo->exec(
         (3, 1, 'Sản phẩm Ba', 1), (4, 1, 'Sản phẩm Bốn', 1),
         (5, 1, 'Sản phẩm Năm', 1), (6, 1, 'Sản phẩm Sáu', 1),
         (7, 1, 'Sản phẩm Bảy', 1);
+     ALTER TABLE san_pham ADD COLUMN so_luong_ton INTEGER NOT NULL DEFAULT 0;
+     INSERT INTO san_pham (id, danh_muc_id, ten_san_pham, trang_thai)
+        VALUES (8, 1, 'Sản phẩm hết hàng', 1);
      INSERT INTO don_hang (
         id, ma_don, user_id, ten_nguoi_nhan, sdt_nguoi_nhan,
         hinh_thuc_nhan, phuong_thuc_thanh_toan, trang_thai,
@@ -163,6 +166,11 @@ $pdo->exec(
         (9, 6, 'Sản phẩm Sáu', 'cái', 1, 100000, 0, 100000, 100000),
         (10, 7, 'Sản phẩm Bảy', 'cái', 1, 100000, 0, 100000, 100000),
         (11, 6, 'Sản phẩm Sáu', 'cái', 1, 100000, 0, 100000, 100000);
+     INSERT INTO chi_tiet_don_hang
+        (don_hang_id, san_pham_id, ten_san_pham_luc_dat, don_vi_tinh_luc_dat,
+         so_luong, gia_goc, phan_tram_giam, gia_chot, thanh_tien)
+        VALUES (1, 8, 'Sản phẩm hết hàng', 'cái', 1, 100000, 0, 100000, 100000),
+               (6, 8, 'Sản phẩm hết hàng', 'cái', 1, 100000, 0, 100000, 100000);
      INSERT INTO lich_su_don_hang
         (don_hang_id, trang_thai_cu, trang_thai_moi, nguoi_dung_id, ghi_chu) VALUES
         (1, 'CHO_XU_LY', 'THANH_CONG', 9, 'Admin xác nhận kiểm thử'),
@@ -259,6 +267,10 @@ $detail = $detailResponse['data']['order'] ?? [];
 $assert(
     $detailStatus === 200
         && ($detail['items'][0]['gia_ban_hieu_luc'] ?? null) === 50000
+        && ($detail['items'][0]['co_the_danh_gia'] ?? false) === true
+        && ($detail['items'][0]['da_danh_gia'] ?? true) === false
+        && array_key_exists('danh_gia_cua_toi', $detail['items'][0])
+        && $detail['items'][0]['danh_gia_cua_toi'] === null
         && ($detail['summary']['tong_thanh_toan'] ?? null) === 100000
         && count($detail['lich_su'] ?? []) === 1
         && ($detail['lich_su'][0]['nguoi_thuc_hien_loai'] ?? null) === 'CUA_HANG'
@@ -273,6 +285,16 @@ $assert(
     'Customer order detail must return price snapshots and status history'
 );
 $results['order_detail'] = $detailStatus;
+[$incompleteDetailStatus, $incompleteDetailResponse] = $dispatch('GET', '/api/orders/5');
+$incompleteItem = $incompleteDetailResponse['data']['order']['items'][0] ?? [];
+$assert(
+    $incompleteDetailStatus === 200
+        && ($incompleteItem['co_the_danh_gia'] ?? true) === false
+        && ($incompleteItem['da_danh_gia'] ?? true) === false
+        && array_key_exists('danh_gia_cua_toi', $incompleteItem)
+        && $incompleteItem['danh_gia_cua_toi'] === null,
+    'An order that is not complete must not offer review creation'
+);
 
 [$storeCancelledStatus, $storeCancelledResponse] = $dispatch('GET', '/api/orders/13');
 $storeCancelledOrder = $storeCancelledResponse['data']['order'] ?? [];
@@ -374,10 +396,29 @@ $htmlComment = '<b>Tốt</b> <script>alert(1)</script>';
 $reviewId = (int) ($createResponse['data']['review']['id'] ?? 0);
 $storedComment = (string) $pdo->query('SELECT binh_luan FROM danh_gia WHERE id = ' . $reviewId)->fetchColumn();
 $assert(
-    $createStatus === 201 && $reviewId > 0 && $storedComment === 'Tốt alert(1)',
+    $createStatus === 201
+        && $reviewId > 0
+        && $storedComment === 'Tốt alert(1)'
+        && ($createResponse['data']['review']['so_sao'] ?? null) === 5
+        && ($createResponse['data']['review']['binh_luan'] ?? null) === 'Tốt alert(1)'
+        && ($createResponse['data']['review']['noi_dung'] ?? null) === 'Tốt alert(1)'
+        && ($createResponse['data']['review']['ngay_tao'] ?? null) !== null
+        && ($createResponse['data']['review']['trang_thai_hien_thi'] ?? false) === true,
     'Valid review must be created with HTML tags removed'
 );
 $results['review_create'] = $createStatus;
+[$reviewedDetailStatus, $reviewedDetailResponse] = $dispatch('GET', '/api/orders/1');
+$reviewedItem = $reviewedDetailResponse['data']['order']['items'][0] ?? [];
+$assert(
+    $reviewedDetailStatus === 200
+        && ($reviewedItem['da_danh_gia'] ?? false) === true
+        && ($reviewedItem['co_the_danh_gia'] ?? true) === false
+        && ($reviewedItem['danh_gia_cua_toi']['id'] ?? null) === $reviewId
+        && ($reviewedItem['danh_gia_cua_toi']['so_sao'] ?? null) === 5
+        && ($reviewedItem['danh_gia_cua_toi']['noi_dung'] ?? null) === 'Tốt alert(1)'
+        && ($reviewedItem['danh_gia_cua_toi']['trang_thai_hien_thi'] ?? false) === true,
+    'Order detail must reflect the customer review immediately after creation'
+);
 [$duplicateStatus, $duplicateResponse] = $dispatch('POST', '/api/products/1/reviews', [
     'so_sao' => 4,
     'binh_luan' => 'Trùng',
@@ -447,6 +488,25 @@ $assert(
     'Public review must mask the author, omit contact details, and contain plain text'
 );
 $results['public_reviews_and_aggregate'] = $publicStatus;
+$_SESSION = ['user_id' => 3, 'user_role' => 'Customer'];
+[$outOfStockReviewStatus, $outOfStockReviewResponse] = $dispatch(
+    'POST',
+    '/api/products/8/reviews',
+    ['so_sao' => 5, 'binh_luan' => 'Vẫn đánh giá được khi hết hàng']
+);
+$assert($outOfStockReviewStatus === 201, 'A completed purchase remains eligible when the product is out of stock');
+[$outOfStockPublicStatus, $outOfStockPublicResponse] = $dispatch(
+    'GET',
+    '/api/products/8/reviews'
+);
+$outOfStockPublicData = $outOfStockPublicResponse['data'] ?? [];
+$assert(
+    $outOfStockPublicStatus === 200
+        && ($outOfStockPublicData['summary']['tong_so'] ?? 0) === 1
+        && count($outOfStockPublicData['reviews'] ?? []) === 1,
+    'Public reviews and summary must remain available for an active out-of-stock product'
+);
+$pdo->exec("DELETE FROM rate_limit WHERE khoa = 'review:create:3'");
 
 $_SESSION = ['user_id' => 1, 'user_role' => 'Customer'];
 [$customerAdminStatus] = $dispatch('GET', '/api/admin/reviews');
@@ -462,7 +522,7 @@ $_SESSION = ['user_id' => 9, 'user_role' => 'Admin', 'admin_otp_verified' => tru
 $assert($adminMissingCsrf === 403, 'Admin review write without CSRF must return 403');
 $results['admin_missing_csrf'] = $adminMissingCsrf;
 [$adminListStatus, $adminListResponse] = $dispatch('GET', '/api/admin/reviews');
-$assert($adminListStatus === 200 && count($adminListResponse['data']['reviews'] ?? []) === 3, 'Admin must list reviews');
+$assert($adminListStatus === 200 && count($adminListResponse['data']['reviews'] ?? []) === 4, 'Admin must list reviews');
 $firstReview = (int) $pdo->query('SELECT id FROM danh_gia WHERE user_id = 1 AND san_pham_id = 1')->fetchColumn();
 [$hiddenStatus] = $dispatch('PATCH', '/api/admin/reviews/' . $firstReview . '/visibility', [
     'trang_thai_hien_thi' => 0,
@@ -473,7 +533,8 @@ $_SESSION = [];
 [$hiddenPublicStatus, $hiddenPublicResponse] = $dispatch('GET', '/api/products/1/reviews');
 $assert(
     $hiddenPublicStatus === 200
-        && ($hiddenPublicResponse['data']['summary']['tong_so'] ?? null) === 1,
+        && ($hiddenPublicResponse['data']['summary']['tong_so'] ?? null) === 1
+        && (float) ($hiddenPublicResponse['data']['summary']['diem_trung_binh'] ?? 0) === 3.0,
     'Hidden review must be excluded from public list and aggregates'
 );
 $results['hidden_not_public'] = $hiddenPublicStatus;
@@ -490,6 +551,13 @@ $assert(
     'Customer must delete their own review'
 );
 $results['review_delete_mine'] = $deleteMineStatus;
+[$afterDeleteStatus, $afterDeleteResponse] = $dispatch('GET', '/api/products/1/reviews');
+$assert(
+    $afterDeleteStatus === 200
+        && ($afterDeleteResponse['data']['summary']['tong_so'] ?? null) === 1
+        && (float) ($afterDeleteResponse['data']['summary']['diem_trung_binh'] ?? 0) === 3.0,
+    'Deleting own review must leave the public list and rating aggregate current'
+);
 [$customerAdminWriteStatus] = $dispatch('DELETE', '/api/admin/reviews/' . $otherProductReview);
 $assert($customerAdminWriteStatus === 403, 'Customer must not delete an admin review');
 

@@ -122,6 +122,12 @@ $pdo->exec(
         ngay_tao TEXT DEFAULT CURRENT_TIMESTAMP,
         ngay_cap_nhat TEXT NULL
     );
+    CREATE TABLE danh_gia (
+        id INTEGER PRIMARY KEY,
+        san_pham_id INTEGER NOT NULL,
+        so_sao INTEGER NOT NULL,
+        trang_thai_hien_thi INTEGER NOT NULL
+    );
     CREATE TABLE san_pham_mua_kem (
         san_pham_id INTEGER NOT NULL,
         san_pham_goi_y_id INTEGER NOT NULL,
@@ -211,6 +217,10 @@ for ($id = 1; $id <= 12; $id++) {
 $insertProduct->execute([13, 1, 'Sản phẩm ẩn', 'san pham an', 'Mô tả', 'cái', 1000, 5, 1, 0]);
 $insertProduct->execute([14, 1, 'Sản phẩm hết hàng', 'san pham het hang', 'Mô tả', 'cái', 1000, 0, 1, 0]);
 $insertProduct->execute([20, 2, 'Sản phẩm tồn kho', 'san pham ton kho', 'Mô tả', 'cái', 3000, 10, 1, 0]);
+$pdo->exec(
+    'INSERT INTO danh_gia (id, san_pham_id, so_sao, trang_thai_hien_thi) VALUES
+        (1, 2, 5, 1), (2, 2, 3, 1), (3, 2, 1, 0), (4, 14, 4, 1)'
+);
 $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Ho_Chi_Minh'));
 $todayValue = $today->format('Y-m-d');
 $pastDate = $today->modify('-2 days')->format('Y-m-d');
@@ -379,6 +389,70 @@ $assert(
     $result['status'] === 200
         && !array_key_exists('han_su_dung', $result['body']['data']['product']),
     'Customer product detail must not expose expiry for a regular product'
+);
+$productDetail = $result['body']['data']['product'];
+$assert(
+    (float) ($productDetail['diem_trung_binh'] ?? 0) === 4.0
+        && ($productDetail['so_danh_gia'] ?? null) === 2,
+    'Product detail must return only the visible-review average and count: '
+        . json_encode($result, JSON_UNESCAPED_UNICODE)
+);
+$ratingDetailStatus = $result['status'];
+$result = $invoke(
+    [$productController, 'index'],
+    'GET',
+    '/api/products',
+    [],
+    ['now' => $todayValue, 'per_page' => '50']
+);
+$publicProducts = $result['body']['data']['products'] ?? [];
+$listProduct = static function (array $products, int $productId): ?array {
+    foreach ($products as $product) {
+        if ((int) $product['id'] === $productId) {
+            return $product;
+        }
+    }
+    return null;
+};
+$ratedListProduct = $listProduct($publicProducts, 2);
+$outOfStockListProduct = $listProduct($publicProducts, 14);
+$assert(
+    $result['status'] === 200
+        && (float) ($ratedListProduct['diem_trung_binh'] ?? 0) === 4.0
+        && ($ratedListProduct['so_danh_gia'] ?? null) === 2
+        && ($outOfStockListProduct['con_hang'] ?? true) === false
+        && (float) ($outOfStockListProduct['diem_trung_binh'] ?? 0) === 4.0
+        && ($outOfStockListProduct['so_danh_gia'] ?? null) === 1,
+    'Product list must aggregate visible ratings, including an out-of-stock product'
+);
+$ratingListStatus = $result['status'];
+$pdo->exec('UPDATE danh_gia SET so_sao = 1 WHERE id = 2');
+$result = $invoke(
+    [$productController, 'show'],
+    'GET',
+    '/api/products/2',
+    [],
+    ['now' => $todayValue],
+    ['id' => '2']
+);
+$assert(
+    (float) ($result['body']['data']['product']['diem_trung_binh'] ?? 0) === 3.0
+        && ($result['body']['data']['product']['so_danh_gia'] ?? null) === 2,
+    'Product detail rating must recalculate after a review update'
+);
+$pdo->exec('DELETE FROM danh_gia WHERE id = 1');
+$result = $invoke(
+    [$productController, 'show'],
+    'GET',
+    '/api/products/2',
+    [],
+    ['now' => $todayValue],
+    ['id' => '2']
+);
+$assert(
+    (float) ($result['body']['data']['product']['diem_trung_binh'] ?? 0) === 1.0
+        && ($result['body']['data']['product']['so_danh_gia'] ?? null) === 1,
+    'Product detail rating must recalculate after a review deletion'
 );
 $result = $invoke(
     [$productAdminController, 'index'],

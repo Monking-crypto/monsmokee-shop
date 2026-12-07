@@ -124,24 +124,42 @@ final class CustomerOrderService
         }
 
         $lines = $this->pdo->prepare(
-            'SELECT san_pham_id, ten_san_pham_luc_dat, don_vi_tinh_luc_dat,
-                    so_luong, gia_goc, phan_tram_giam, gia_chot,
-                    COALESCE(thanh_tien, so_luong * gia_chot) AS thanh_tien
-             FROM chi_tiet_don_hang
-             WHERE don_hang_id = ?
-             ORDER BY id'
+            'SELECT l.san_pham_id, l.ten_san_pham_luc_dat, l.don_vi_tinh_luc_dat,
+                    l.so_luong, l.gia_goc, l.phan_tram_giam, l.gia_chot,
+                    COALESCE(l.thanh_tien, l.so_luong * l.gia_chot) AS thanh_tien,
+                    r.id AS review_id, r.so_sao AS review_so_sao,
+                    r.binh_luan AS review_noi_dung, r.ngay_tao AS review_ngay_tao,
+                    r.trang_thai_hien_thi AS review_trang_thai_hien_thi
+             FROM chi_tiet_don_hang l
+             LEFT JOIN danh_gia r
+               ON r.user_id = ? AND r.san_pham_id = l.san_pham_id
+             WHERE l.don_hang_id = ?
+             ORDER BY l.id'
         );
-        $lines->execute([$orderId]);
-        $items = array_map(static fn(array $line): array => [
-            'san_pham_id' => (int) $line['san_pham_id'],
-            'ten' => $line['ten_san_pham_luc_dat'],
-            'don_vi_tinh' => $line['don_vi_tinh_luc_dat'],
-            'so_luong' => (int) $line['so_luong'],
-            'gia_goc' => (int) $line['gia_goc'],
-            'phan_tram_giam' => (int) $line['phan_tram_giam'],
-            'gia_ban_hieu_luc' => (int) $line['gia_chot'],
-            'thanh_tien' => (int) $line['thanh_tien'],
-        ], $lines->fetchAll(PDO::FETCH_ASSOC));
+        $lines->execute([$userId, $orderId]);
+        $items = array_map(static function (array $line) use ($order): array {
+            $hasReview = $line['review_id'] !== null;
+            $review = $hasReview ? [
+                'id' => (int) $line['review_id'],
+                'so_sao' => (int) $line['review_so_sao'],
+                'noi_dung' => $line['review_noi_dung'],
+                'ngay_tao' => $line['review_ngay_tao'],
+                'trang_thai_hien_thi' => (bool) $line['review_trang_thai_hien_thi'],
+            ] : null;
+            return [
+                'san_pham_id' => (int) $line['san_pham_id'],
+                'ten' => $line['ten_san_pham_luc_dat'],
+                'don_vi_tinh' => $line['don_vi_tinh_luc_dat'],
+                'so_luong' => (int) $line['so_luong'],
+                'gia_goc' => (int) $line['gia_goc'],
+                'phan_tram_giam' => (int) $line['phan_tram_giam'],
+                'gia_ban_hieu_luc' => (int) $line['gia_chot'],
+                'thanh_tien' => (int) $line['thanh_tien'],
+                'co_the_danh_gia' => $order['trang_thai'] === 'THANH_CONG' && !$hasReview,
+                'da_danh_gia' => $hasReview,
+                'danh_gia_cua_toi' => $review,
+            ];
+        }, $lines->fetchAll(PDO::FETCH_ASSOC));
 
         $history = $this->pdo->prepare(
             'SELECT h.trang_thai_cu, h.trang_thai_moi, h.ghi_chu, h.ngay_tao,
