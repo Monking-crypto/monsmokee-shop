@@ -138,6 +138,28 @@
 .admin-order-history{display:grid;gap:12px;margin:0;padding-left:22px}
 .admin-order-history li{padding-left:4px}
 .admin-order-history li>span,.admin-order-history li>small{display:block;color:var(--ms-muted);font-size:var(--fs-xs)}
+.admin-delivery-dialog{position:fixed;z-index:1500;inset:0;display:grid;place-items:center;padding:16px;opacity:0;transition:opacity .18s ease}
+.admin-delivery-dialog.is-open{opacity:1}
+.admin-delivery-dialog__scrim{position:absolute;inset:0;background:rgba(15,25,20,.58);backdrop-filter:blur(3px)}
+.admin-delivery-dialog__panel{position:relative;width:min(480px,100%);max-height:min(90vh,760px);overflow:auto;padding:24px;border:1px solid var(--ms-border);border-radius:16px;background:#fff;box-shadow:0 20px 60px rgba(15,25,20,.22);transform:translateY(8px) scale(.99);transition:transform .18s ease}
+.admin-delivery-dialog.is-open .admin-delivery-dialog__panel{transform:translateY(0) scale(1)}
+.admin-delivery-dialog__panel h2{margin:0 0 6px;font-size:var(--fs-lg);font-weight:800}
+.admin-delivery-dialog__panel>p{margin:0 0 18px;color:var(--ms-muted);font-size:var(--fs-sm);line-height:1.55}
+.admin-delivery-dialog__form{display:grid;gap:7px}
+.admin-delivery-dialog__form>label{margin-top:5px;font-size:var(--fs-sm);font-weight:700}
+.admin-delivery-dialog__form>label span{color:var(--ms-muted);font-size:var(--fs-xs);font-weight:400}
+.admin-delivery-dialog__form input,.admin-delivery-dialog__form textarea{display:block;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-sm)}
+.admin-delivery-dialog__form textarea{min-height:82px;resize:vertical}
+.admin-delivery-dialog__form input:focus,.admin-delivery-dialog__form textarea:focus{border-color:var(--ms-green);outline:0;box-shadow:0 0 0 3px var(--ms-green-soft)}
+.admin-delivery-dialog__form [aria-invalid="true"]{border-color:var(--ms-red)}
+.admin-delivery-dialog__field-error{min-height:1em;color:var(--ms-red);font-size:var(--fs-xs)}
+.admin-delivery-dialog__meta{display:flex;justify-content:space-between;gap:10px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.admin-delivery-dialog__api-error{margin:5px 0;padding:10px 12px;border:1px solid #e8aaa6;border-radius:var(--ms-radius-sm);background:#fff2f1;color:#84201c;font-size:var(--fs-xs);line-height:1.5}
+.admin-delivery-dialog__api-error[hidden]{display:none}
+.admin-delivery-dialog__actions{display:flex;justify-content:flex-end;gap:10px;margin-top:12px}
+.admin-delivery-dialog__actions button{min-height:44px}
+.admin-delivery-dialog__spinner{display:inline-block;width:15px;height:15px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;vertical-align:middle;animation:admin-delivery-spin .7s linear infinite}
+@keyframes admin-delivery-spin{to{transform:rotate(360deg)}}
 .admin-shipping-form .admin-field{max-width:320px;margin-bottom:12px}
 .admin-promo-actions input[type=search]{min-height:40px;max-width:220px;padding:0 10px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);font:inherit;font-size:var(--fs-sm)}
 .admin-muted{margin:5px 0 0;color:var(--ms-muted);font-size:var(--fs-sm)}
@@ -276,6 +298,10 @@
   .admin-stock-in .admin-form-grid{grid-template-columns:1fr}
   .admin-stock-in__half{grid-column:auto}
   .admin-modal__panel{padding:20px 16px}
+  .admin-delivery-dialog{padding:10px}
+  .admin-delivery-dialog__panel{padding:20px 16px}
+  .admin-delivery-dialog__actions{flex-direction:column-reverse}
+  .admin-delivery-dialog__actions button{width:100%}
   .admin-cancel-dialog{padding:10px}
   .admin-cancel-dialog__panel{padding:20px 16px}
   .admin-cancel-dialog__actions{flex-direction:column-reverse}
@@ -289,6 +315,8 @@
 @media(prefers-reduced-motion:reduce){
   .admin-cancel-dialog,.admin-cancel-dialog__panel,.admin-cancel-dialog__form textarea{transition:none}
   .admin-cancel-dialog__spinner{animation:none}
+  .admin-delivery-dialog,.admin-delivery-dialog__panel{transition:none}
+  .admin-delivery-dialog__spinner{animation:none}
 }
 @media(max-width:767px){
   .admin-stock-in__date-row{grid-template-columns:1fr}

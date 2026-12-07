@@ -258,7 +258,7 @@ function openReviewDialog(product, trigger) {
         reviewedProductIds.add(productId);
         updateReviewButtons(productId);
         close(true);
-        toast('Bạn đã đánh giá sản phẩm này.');
+        toast('Bạn đã đánh giá sản phẩm này rồi.');
         return;
       }
       if (error instanceof ApiError && error.status === 422) {
@@ -268,9 +268,13 @@ function openReviewDialog(product, trigger) {
           .setAttribute('aria-invalid', String(Boolean(starsError.textContent)));
         comment.setAttribute('aria-invalid', String(Boolean(commentError.textContent)));
       }
-      apiError.textContent = error instanceof ApiError
-        ? error.message
-        : 'Không thể gửi đánh giá. Vui lòng thử lại.';
+      apiError.textContent = error instanceof ApiError && error.status === 403 && error.code === 'REVIEW_NOT_ALLOWED'
+        ? 'Chỉ có thể đánh giá sản phẩm đã mua trong đơn hàng hoàn tất.'
+        : error instanceof ApiError && error.status === 429 && error.code === 'REVIEW_RATE_LIMITED'
+          ? 'Bạn đã gửi quá nhiều đánh giá. Vui lòng thử lại sau.'
+          : error instanceof ApiError
+            ? error.message
+            : 'Không thể gửi đánh giá. Vui lòng thử lại.';
       apiError.hidden = false;
       comment.focus();
     }

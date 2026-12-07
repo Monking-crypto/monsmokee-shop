@@ -195,14 +195,18 @@ async function fetchApi(method, path, body, csrfToken, extraHeaders = {}) {
     headers['X-CSRF-Token'] = csrfToken;
     if (!isFormData) headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch(CONFIG.API_BASE + path, {
+  const options = {
     method,
     headers,
     credentials: 'include',
     body: MUTATING_METHODS.has(method)
       ? (isFormData ? body : JSON.stringify(body ?? {}))
       : undefined,
-  });
+  };
+  if (method === 'GET' && /^\/products\/\d+\/reviews$/.test(path.split('?')[0])) {
+    options.cache = 'no-store';
+  }
+  const response = await fetch(CONFIG.API_BASE + path, options);
   recordServerTime(response);
   return { response, json: await parseResponse(response) };
 }

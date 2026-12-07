@@ -222,7 +222,7 @@ async function submitReview(event) {
   } catch (error) {
     if (error instanceof ApiError && error.status === 409 && error.code === 'REVIEW_ALREADY_EXISTS') {
       ownReviewExists = true;
-      toast('Bạn đã đánh giá sản phẩm này. Nhập nội dung mới để cập nhật.');
+      toast('Bạn đã đánh giá sản phẩm này rồi. Nhập nội dung mới để cập nhật.');
       await loadReviews();
       return;
     }
@@ -236,6 +236,10 @@ async function submitReview(event) {
       qs('#review-stars-error').textContent = error.errors?.so_sao || '';
       qs('#review-comment-error').textContent = error.errors?.binh_luan || '';
       if (!error.errors?.so_sao && !error.errors?.binh_luan) toast(error.message, 'error');
+    } else if (error instanceof ApiError && error.status === 403 && error.code === 'REVIEW_NOT_ALLOWED') {
+      toast('Bạn chỉ có thể đánh giá sản phẩm đã mua trong đơn hàng hoàn tất.', 'error');
+    } else if (error instanceof ApiError && error.status === 429 && error.code === 'REVIEW_RATE_LIMITED') {
+      toast('Bạn đã gửi quá nhiều đánh giá, vui lòng thử lại sau.', 'error');
     } else {
       toast(error instanceof ApiError ? error.message : 'Không thể gửi đánh giá.', 'error');
     }
