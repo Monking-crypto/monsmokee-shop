@@ -18,10 +18,24 @@ function renderAddress(address) {
   return [address.chi_tiet, address.phuong_xa, address.quan_huyen, address.tinh].filter(Boolean).join(', ') || '—';
 }
 
+function deliveryPreferenceLabel(value) {
+  return value === 'TRONG_NGAY_HOAC_NGAY_MAI'
+    ? 'Giao trong ngày hoặc ngày mai'
+    : 'Càng sớm càng tốt';
+}
+
+function cancellationActorLabel(value) {
+  if (value === 'KHACH') return 'Khách hủy';
+  if (value === 'CUA_HANG') return 'Cửa hàng hủy';
+  if (value === 'HE_THONG') return 'Hệ thống tự hủy';
+  return '';
+}
+
 function render() {
   const summary = order.summary || {};
   const canCancel = order.trang_thai === 'CHO_XU_LY';
   const canReview = order.trang_thai === 'THANH_CONG';
+  const isPickup = order.hinh_thuc_nhan === 'CLICK_COLLECT';
   const items = Array.isArray(order.items) ? order.items : [];
   const history = Array.isArray(order.lich_su) ? order.lich_su : [];
   root.setAttribute('aria-busy', 'false');
@@ -35,7 +49,18 @@ function render() {
         <dt>Số điện thoại</dt><dd>${escapeHtml(order.so_dien_thoai || '')}</dd>
         <dt>Hình thức nhận</dt><dd>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</dd>
         <dt>Địa chỉ / cửa hàng</dt><dd>${escapeHtml(renderAddress(order.dia_chi))}</dd>
-        ${order.lich_hen ? `<dt>Giờ hẹn nhận</dt><dd>${formatDateTime(order.lich_hen)}</dd>` : ''}
+        ${isPickup
+          ? `<dt>Giờ hẹn nhận</dt><dd>${order.lich_hen ? formatDateTime(order.lich_hen) : '—'}</dd>`
+          : `<dt>Thời gian giao mong muốn</dt><dd>${escapeHtml(deliveryPreferenceLabel(order.kieu_gio_giao))}</dd>
+            <dt>Khung giờ giao dự kiến</dt><dd>${order.gio_giao_du_kien_tu && order.gio_giao_du_kien_den
+              ? `${formatDateTime(order.gio_giao_du_kien_tu)} – ${formatDateTime(order.gio_giao_du_kien_den)}`
+              : 'Chờ cửa hàng xác nhận'}</dd>
+            ${order.ghi_chu_giao ? `<dt>Ghi chú giao</dt><dd>${escapeHtml(order.ghi_chu_giao)}</dd>` : ''}`}
+        ${order.trang_thai === 'DA_HUY' ? `
+          ${order.ly_do_huy ? `<dt>Lý do hủy</dt><dd>${escapeHtml(order.ly_do_huy)}</dd>` : ''}
+          ${order.thoi_diem_huy || order.ngay_huy ? `<dt>Thời điểm hủy</dt><dd>${formatDateTime(order.thoi_diem_huy || order.ngay_huy)}</dd>` : ''}
+          ${cancellationActorLabel(order.nguoi_huy_loai) ? `<dt>Người hủy</dt><dd>${escapeHtml(cancellationActorLabel(order.nguoi_huy_loai))}</dd>` : ''}
+        ` : ''}
         <dt>Thanh toán</dt><dd>${escapeHtml(labelOf(PAYMENT_METHOD_LABELS, order.phuong_thuc_thanh_toan) || '—')}</dd>
         ${order.ghi_chu ? `<dt>Ghi chú</dt><dd>${escapeHtml(order.ghi_chu)}</dd>` : ''}
       </dl>

@@ -7,6 +7,15 @@
 .checkout-fulfillment legend{float:left;width:100%;margin-bottom:10px;font-size:var(--fs-md);font-weight:700}
 .checkout-fulfillment label{display:flex;align-items:center;gap:8px;font-size:var(--fs-sm);font-weight:600}
 .checkout-fulfillment input{width:18px;height:18px;accent-color:var(--ms-green)}
+.checkout-delivery-preference{display:grid;gap:8px;margin:0;padding:12px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm)}
+.checkout-delivery-preference legend{float:none;width:auto;margin:0 0 2px;font-size:var(--fs-sm);font-weight:700}
+.checkout-delivery-preference label{display:flex;align-items:flex-start;gap:10px;padding:10px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm);cursor:pointer}
+.checkout-delivery-preference label:has(input:checked){border-color:var(--ms-green);background:var(--ms-green-soft)}
+.checkout-delivery-preference input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--ms-green)}
+.checkout-delivery-preference label span{display:grid;gap:3px}
+.checkout-delivery-preference label strong{font-size:var(--fs-sm)}
+.checkout-delivery-preference label small,.checkout-delivery-preference>p{margin:0;color:var(--ms-muted);font-size:var(--fs-xs);line-height:1.5}
+.checkout-delivery-preference>p{padding:2px 10px 0}
 .checkout-section{display:grid;gap:12px;margin:0 0 22px}
 .checkout-section h2,.checkout-summary h2{margin:0;font-size:var(--fs-md);font-weight:700}
 .checkout-section .field{margin:0}

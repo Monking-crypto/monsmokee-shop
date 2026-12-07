@@ -456,6 +456,7 @@ export function toOrderRequest(raw) {
     'so_dien_thoai',
     'dia_chi',
     'khu_vuc_id',
+    'kieu_gio_giao',
     'phuong_thuc_thanh_toan',
     'ghi_chu',
     'tong_tien_ky_vong',
@@ -500,6 +501,7 @@ export function toApiRequest(path, raw, method = 'GET') {
     return {
       hinh_thuc_nhan: raw.hinh_thuc_nhan,
       ...(raw.khu_vuc_id === undefined ? {} : { khu_vuc_id: integer(raw.khu_vuc_id, -1) }),
+      ...(raw.kieu_gio_giao === undefined ? {} : { kieu_gio_giao: raw.kieu_gio_giao }),
     };
   }
   if (route === '/orders' && method === 'POST') return toOrderRequest(raw);

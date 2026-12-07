@@ -32,6 +32,7 @@ const appointmentInput = mountDateTimeField(qs('#checkout-appointment'), {
 });
 const noteInput = qs('#checkout-note');
 const fulfillmentInputs = [...form.querySelectorAll('[name="hinh_thuc_nhan"]')];
+const deliveryPreferenceInputs = [...form.querySelectorAll('[name="kieu_gio_giao"]')];
 
 let customer;
 let cart;
@@ -111,6 +112,7 @@ function orderPayload() {
   if (fulfillment === 'GIAO_HANG') {
     payload.dia_chi = addressInput.value.trim();
     payload.khu_vuc_id = Number(savedAddress()?.khu_vuc_id);
+    payload.kieu_gio_giao = form.elements.kieu_gio_giao.value || 'CANG_SOM';
   } else {
     payload.lich_hen = appointmentInput.value;
   }
@@ -160,6 +162,7 @@ function previewPayload() {
   return {
     hinh_thuc_nhan: fulfillment,
     khu_vuc_id: Number(savedAddress()?.khu_vuc_id),
+    kieu_gio_giao: form.elements.kieu_gio_giao.value || 'CANG_SOM',
   };
 }
 
@@ -365,6 +368,8 @@ form.addEventListener('change', (event) => {
   if (event.target.name === 'hinh_thuc_nhan') {
     clearCheckoutError();
     setFulfillment(event.target.value);
+  } else if (event.target.name === 'kieu_gio_giao') {
+    refreshPreview();
   } else if (event.target === appointmentInput) {
     fieldError(appointmentInput);
   }

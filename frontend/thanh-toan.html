@@ -46,6 +46,16 @@
 
         <section id="checkout-delivery-fields" class="checkout-section" hidden>
           <h2>Địa chỉ giao hàng</h2>
+          <fieldset class="checkout-delivery-preference">
+            <legend>Thời gian giao hàng mong muốn</legend>
+            <label><input type="radio" name="kieu_gio_giao" value="CANG_SOM" checked>
+              <span><strong>Càng sớm càng tốt</strong><small>Ưu tiên giao đơn sớm nhất có thể.</small></span>
+            </label>
+            <label><input type="radio" name="kieu_gio_giao" value="TRONG_NGAY_HOAC_NGAY_MAI">
+              <span><strong>Giao trong ngày hoặc ngày mai</strong><small>Chọn lựa chọn này nếu bạn linh hoạt thời gian nhận.</small></span>
+            </label>
+            <p>Cửa hàng sẽ báo khung giờ giao qua email sau khi xác nhận đơn.</p>
+          </fieldset>
           <p id="checkout-area" class="checkout-area"></p>
           <button id="checkout-change-area" class="link-btn" type="button">Chọn khu vực khác</button>
           <div class="field">
