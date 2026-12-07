@@ -4,12 +4,13 @@ import { escapeHtml, qs, toast } from '../core/ui.js';
 import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
 import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { reasonDialog } from '../components/reason-dialog.js';
 
 const root = qs('#admin-page-content');
 const id = new URLSearchParams(location.search).get('id');
 let order = null;
 let busy = false;
-let activeCancelDialog = null;
+let cancelDialogOpen = false;
 let activeDeliveryDialog = null;
 
 function receiveMethodLabel(value) {
@@ -349,198 +350,43 @@ function openDeliveryWindowDialog(mode) {
   });
 }
 
-function cancelOrder() {
-  if (busy || activeCancelDialog) return;
-
-  const returnFocus = document.activeElement;
-  const dialog = document.createElement('div');
-  dialog.className = 'admin-cancel-dialog';
-  dialog.innerHTML = `<div class="admin-cancel-dialog__scrim" data-cancel-close></div>
-    <section class="admin-cancel-dialog__panel" role="dialog" aria-modal="true"
-      aria-labelledby="admin-cancel-title" aria-describedby="admin-cancel-subtitle" tabindex="-1">
-      <header class="admin-cancel-dialog__header">
-        <span class="admin-cancel-dialog__icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" focusable="false">
-            <path d="M12 3.25 21 19H3l9-15.75Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-            <path d="M12 8v5.25M12 16.25v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <div class="admin-cancel-dialog__heading">
-          <h2 id="admin-cancel-title">Hủy đơn hàng</h2>
-          <p id="admin-cancel-subtitle">Bạn sắp hủy đơn <strong class="admin-cancel-dialog__code" title="${escapeHtml(order.ma_don)}">${escapeHtml(order.ma_don)}</strong></p>
-        </div>
-      </header>
-      <form class="admin-cancel-dialog__form" novalidate>
-        <label for="admin-cancel-reason">Lý do hủy <span aria-hidden="true">*</span></label>
-        <textarea id="admin-cancel-reason" required
-          aria-describedby="admin-cancel-hint admin-cancel-reason-error"
-          aria-invalid="false" placeholder="Ví dụ: Khách yêu cầu hủy, hết hàng..."></textarea>
-        <div class="admin-cancel-dialog__meta">
-          <small id="admin-cancel-hint">Bắt buộc, tối đa 255 ký tự.</small>
-          <span data-cancel-count>0/255</span>
-        </div>
-        <small id="admin-cancel-reason-error" class="admin-cancel-dialog__field-error" aria-live="polite"></small>
-        <div class="admin-cancel-dialog__suggestions" role="group" aria-label="Gợi ý lý do hủy">
-          <span>Gợi ý nhanh</span>
-          ${['Hết hàng', 'Khách yêu cầu hủy', 'Không liên hệ được khách', 'Sai thông tin đơn']
-            .map((suggestion) => `<button type="button" data-cancel-suggestion="${escapeHtml(suggestion)}">${escapeHtml(suggestion)}</button>`).join('')}
-        </div>
-        <div class="admin-cancel-dialog__api-error" role="alert" data-cancel-api-error hidden></div>
-        <footer class="admin-cancel-dialog__actions">
-          <button type="button" class="admin-cancel-dialog__back" data-cancel-close>Quay lại</button>
-          <button type="submit" class="admin-cancel-dialog__confirm" data-cancel-submit>
-            <span data-cancel-submit-label>Xác nhận hủy đơn</span>
-          </button>
-        </footer>
-      </form>
-    </section>`;
-
-  const panel = dialog.querySelector('.admin-cancel-dialog__panel');
-  const form = dialog.querySelector('form');
-  const textarea = dialog.querySelector('#admin-cancel-reason');
-  const reasonError = dialog.querySelector('#admin-cancel-reason-error');
-  const count = dialog.querySelector('[data-cancel-count]');
-  const apiError = dialog.querySelector('[data-cancel-api-error]');
-  const submitButton = dialog.querySelector('[data-cancel-submit]');
-  const submitLabel = dialog.querySelector('[data-cancel-submit-label]');
-  const backButton = dialog.querySelector('.admin-cancel-dialog__back');
-  const previousOverflow = document.body.style.overflow;
-  const state = { sending: false };
-  activeCancelDialog = { state, close };
-  document.body.style.overflow = 'hidden';
-  document.body.append(dialog);
-  requestAnimationFrame(() => dialog.classList.add('is-open'));
-  textarea.focus();
-
-  function setReasonError(message) {
-    reasonError.textContent = message;
-    textarea.setAttribute('aria-invalid', message ? 'true' : 'false');
-  }
-
-  function close(force = false) {
-    if (state.sending && !force) return;
-    if (activeCancelDialog?.state !== state) return;
-    activeCancelDialog = null;
-    document.body.style.overflow = previousOverflow;
-    dialog.classList.remove('is-open');
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    window.setTimeout(() => dialog.remove(), reducedMotion ? 0 : 190);
-    if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
-  }
-
-  function setSending(sending) {
-    state.sending = sending;
-    textarea.disabled = sending;
-    submitButton.disabled = sending;
-    backButton.disabled = sending;
-    dialog.querySelectorAll('[data-cancel-suggestion]').forEach((button) => {
-      button.disabled = sending;
+async function cancelOrder() {
+  if (busy || cancelDialogOpen) return;
+  cancelDialogOpen = true;
+  try {
+    await reasonDialog({
+      variant: 'cancel',
+      title: 'Hủy đơn hàng',
+      message: 'Bạn sắp hủy đơn',
+      orderCode: order.ma_don,
+      fieldName: 'ly_do',
+      label: 'Lý do hủy',
+      placeholder: 'Ví dụ: Khách yêu cầu hủy, hết hàng...',
+      hint: 'Bắt buộc, tối đa 255 ký tự.',
+      required: true,
+      requiredMessage: 'Vui lòng nhập lý do hủy đơn.',
+      maxLength: 255,
+      maxLengthMessage: 'Lý do hủy không được vượt quá 255 ký tự.',
+      suggestions: ['Hết hàng', 'Khách yêu cầu hủy', 'Không liên hệ được khách', 'Sai thông tin đơn'],
+      cancelText: 'Quay lại',
+      confirmText: 'Xác nhận hủy đơn',
+      busyText: 'Đang hủy...',
+      onBusyChange: (sending) => {
+        busy = sending;
+        const cancelButton = qs('#order-cancel');
+        if (cancelButton) cancelButton.disabled = sending;
+      },
+      onConfirm: async (payload) => {
+        await api.patch(`/admin/orders/${encodeURIComponent(id)}/cancel`, payload);
+        toast('Đã hủy đơn hàng.');
+        await load();
+        qs('.admin-detail-toolbar h2')?.focus();
+      },
     });
-    submitLabel.innerHTML = sending
-      ? '<span class="admin-cancel-dialog__spinner" aria-hidden="true"></span> Đang hủy...'
-      : 'Xác nhận hủy đơn';
-    if (sending) submitButton.setAttribute('aria-busy', 'true');
-    else submitButton.removeAttribute('aria-busy');
+  } finally {
+    busy = false;
+    cancelDialogOpen = false;
   }
-
-  textarea.addEventListener('input', () => {
-    const characters = Array.from(textarea.value);
-    if (characters.length > 255) {
-      const cursor = textarea.selectionStart;
-      textarea.value = characters.slice(0, 255).join('');
-      const nextCursor = Math.min(cursor, textarea.value.length);
-      textarea.setSelectionRange(nextCursor, nextCursor);
-    }
-    setReasonError('');
-    apiError.hidden = true;
-    const length = Math.min(characters.length, 255);
-    count.textContent = `${length}/255`;
-    count.classList.toggle('is-near-limit', length >= 230);
-  });
-  dialog.querySelectorAll('[data-cancel-suggestion]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const current = textarea.value.trimEnd();
-      const suggestion = button.dataset.cancelSuggestion;
-      const next = current ? `${current}; ${suggestion}` : suggestion;
-      if (Array.from(next).length > 255) {
-        setReasonError('Lý do hủy không được vượt quá 255 ký tự.');
-        return;
-      }
-      textarea.value = next;
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      textarea.focus();
-    });
-  });
-  dialog.addEventListener('click', (event) => {
-    if (event.target.closest('[data-cancel-close]')) close();
-  });
-  dialog.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    } else if (event.ctrlKey && event.key === 'Enter') {
-      event.preventDefault();
-      form.requestSubmit();
-    } else if (event.key === 'Tab') {
-      const focusable = [...panel.querySelectorAll(
-        'button:not(:disabled), textarea:not(:disabled)',
-      )];
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-  });
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (state.sending) return;
-    const reason = textarea.value.trim();
-    const reasonLength = Array.from(reason).length;
-    if (!reason) {
-      setReasonError('Vui lòng nhập lý do hủy đơn.');
-      textarea.focus();
-      return;
-    }
-    if (reasonLength > 255) {
-      setReasonError('Lý do hủy không được vượt quá 255 ký tự.');
-      textarea.focus();
-      return;
-    }
-
-    setReasonError('');
-    apiError.hidden = true;
-    setSending(true);
-    busy = true;
-    const cancelButton = qs('#order-cancel');
-    if (cancelButton) cancelButton.disabled = true;
-    try {
-      await api.patch(`/admin/orders/${encodeURIComponent(id)}/cancel`, { ly_do: reason });
-      setSending(false);
-      busy = false;
-      close(true);
-      toast('Đã hủy đơn hàng.');
-      await load();
-      qs('.admin-detail-toolbar h2')?.focus();
-    } catch (error) {
-      busy = false;
-      if (cancelButton) cancelButton.disabled = false;
-      setSending(false);
-      const fieldMessage = error instanceof ApiError && typeof error.errors?.ly_do === 'string'
-        ? error.errors.ly_do
-        : '';
-      setReasonError(fieldMessage);
-      apiError.textContent = error instanceof ApiError
-        ? error.message
-        : 'Không thể hủy đơn hàng. Vui lòng thử lại.';
-      apiError.hidden = false;
-      textarea.focus();
-    }
-  });
 }
 
 async function load() {

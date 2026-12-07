@@ -3,6 +3,7 @@ import { escapeHtml, qs, toast } from '../core/ui.js';
 import { formatDateTime, formatVnd } from '../core/format.js';
 import { labelOf, ORDER_STATUS_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { reasonDialog } from '../components/reason-dialog.js';
 
 const root = qs('#admin-page-content');
 const pageSize = 20;
@@ -95,27 +96,32 @@ async function showCustomer(id) {
 async function changeLock(button) {
   const id = button.dataset.lock;
   const active = button.dataset.active === 'true';
-  let body = {};
   if (active) {
-    const result = await confirmDialog({
+    await reasonDialog({
+      variant: 'lock',
       title: 'Khóa tài khoản khách?',
       message: 'Khách hàng sẽ không thể đăng nhập trong thời gian bị khóa.',
-      input: {
-        label: 'Lý do khóa',
-        placeholder: 'Nhập lý do khóa tài khoản...',
-        required: true,
-        maxLength: 255,
-        variant: 'required-reason',
-      },
-      confirmVariant: 'danger',
+      fieldName: 'ly_do',
+      label: 'Lý do khóa',
+      placeholder: 'Nhập lý do khóa tài khoản...',
+      hint: 'Bắt buộc, tối đa 255 ký tự.',
+      required: true,
+      requiredMessage: 'Vui lòng nhập lý do khóa.',
+      disableUntilValid: true,
+      maxLength: 255,
+      maxLengthMessage: 'Lý do khóa không được vượt quá 255 ký tự.',
+      suggestions: [],
+      cancelText: 'Hủy',
       confirmText: 'Khóa tài khoản',
+      busyText: 'Đang khóa...',
+      onConfirm: async (body) => {
+        await api.patch(`/admin/customers/${encodeURIComponent(id)}/lock`, body);
+        toast('Đã khóa tài khoản khách.');
+        await load();
+        if (detailId === id) await showCustomer(id);
+      },
     });
-    if (!result.confirmed) return;
-    body = { ly_do: result.inputValue.trim() };
-    if (!body.ly_do) {
-      toast('Vui lòng nhập lý do khóa.', 'error');
-      return;
-    }
+    return;
   } else {
     const result = await confirmDialog({
       title: 'Mở khóa tài khoản?',
@@ -125,8 +131,8 @@ async function changeLock(button) {
     if (!result.confirmed) return;
   }
   try {
-    await api.patch(`/admin/customers/${encodeURIComponent(id)}/${active ? 'lock' : 'unlock'}`, body);
-    toast(active ? 'Đã khóa tài khoản khách.' : 'Đã mở khóa tài khoản khách.');
+    await api.patch(`/admin/customers/${encodeURIComponent(id)}/unlock`, {});
+    toast('Đã mở khóa tài khoản khách.');
     await load();
     if (detailId === id) await showCustomer(id);
   } catch (error) {
