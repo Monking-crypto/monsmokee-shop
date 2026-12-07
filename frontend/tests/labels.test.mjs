@@ -8,7 +8,7 @@ import {
   USER_ROLE_LABELS,
 } from '../assets/js/core/constants.js';
 
-const backendTransactionTypes = ['NHAP_KHO', 'BAN_HANG', 'HUY_DON', 'DIEU_CHINH'];
+const backendTransactionTypes = ['NHAP_KHO', 'BAN_HANG', 'HUY_DON', 'DIEU_CHINH', 'TON_DAU_KY'];
 for (const type of backendTransactionTypes) {
   assert.ok(STOCK_TRANSACTION_LABELS[type], `${type} must have a Vietnamese label`);
   assert.equal(labelOf(STOCK_TRANSACTION_LABELS, type), STOCK_TRANSACTION_LABELS[type]);

@@ -3,6 +3,7 @@ export const STOCK_TRANSACTION_LABELS = Object.freeze({
   BAN_HANG: 'Bán hàng',
   HUY_DON: 'Hủy đơn',
   DIEU_CHINH: 'Điều chỉnh tồn kho',
+  TON_DAU_KY: 'Tồn đầu kỳ',
 });
 
 export const STOCK_REFERENCE_LABELS = Object.freeze({

@@ -215,6 +215,7 @@ async function renderHistory() {
     ? 'Hủy phiếu nhập'
     : labelOf(STOCK_TRANSACTION_LABELS, event.loai_giao_dich);
   const referenceLabel = (event) => {
+    if (event.ma_phieu) return event.ma_phieu;
     if (event.tham_chieu_id === null || event.tham_chieu_id === undefined) return '—';
     const typeLabel = event.tham_chieu_loai
       ? labelOf(STOCK_REFERENCE_LABELS, event.tham_chieu_loai)
