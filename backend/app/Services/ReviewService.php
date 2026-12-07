@@ -380,7 +380,8 @@ final class ReviewService
 
     private function ownReview(int $userId, int $productId, ?int $reviewId = null): array
     {
-        $sql = 'SELECT id, san_pham_id, don_hang_id, so_sao, binh_luan,
+        $sql =         'SELECT id, san_pham_id, don_hang_id, so_sao, binh_luan,
+                       binh_luan AS noi_dung,
                        trang_thai_hien_thi, ngay_tao, ngay_cap_nhat
                 FROM danh_gia WHERE user_id = ? AND san_pham_id = ?';
         $values = [$userId, $productId];

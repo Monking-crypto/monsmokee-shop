@@ -156,6 +156,11 @@ $pdo->exec(
         id INTEGER PRIMARY KEY, ten_san_pham TEXT NOT NULL,
         so_luong_ton INTEGER NOT NULL
      );
+     CREATE TABLE danh_gia (
+        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, san_pham_id INTEGER NOT NULL,
+        so_sao INTEGER NOT NULL, binh_luan TEXT NULL,
+        trang_thai_hien_thi INTEGER NOT NULL, ngay_tao TEXT NULL
+     );
      CREATE TABLE phieu_nhap_kho (id INTEGER PRIMARY KEY, trang_thai TEXT NOT NULL);
      CREATE TABLE chi_tiet_phieu_nhap (id INTEGER PRIMARY KEY, phieu_nhap_id INTEGER NOT NULL);
      CREATE TABLE lo_hang (

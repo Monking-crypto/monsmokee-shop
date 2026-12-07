@@ -1493,7 +1493,7 @@ Sau khi hủy thành công và response đã được gửi, email tiếng Việ
 
 Thông báo email có công tắc riêng trong `backend/config/business.php` tại `order_notifications`: `customer_cancelled`, `store_cancelled`, `automatic_cancelled`, `confirmed`, `delivery_window_updated` mặc định bật; `completed` mặc định tắt. Sender dùng `MAIL_DRIVER` hiện có (`smtp` hoặc `log`); với `log`, thư được ghi vào `backend/storage/mail_outbox/`. Không có email gửi lại khi thao tác thất bại hoặc hủy lặp.
 
-## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C, 25)
+## 29. Đơn hàng Customer và đánh giá sản phẩm (Bước 16C, 25, 28)
 
 Các API đơn hàng yêu cầu Customer đã đăng nhập; API ghi yêu cầu `X-CSRF-Token`. Khách chỉ truy cập đơn có `user_id` của chính phiên hiện hành.
 
@@ -1503,7 +1503,7 @@ Danh sách đơn mới nhất trước, hỗ trợ `page` (mặc định 1), `pe
 
 ### `GET /api/orders/{id}`
 
-Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, `kieu_gio_giao`, `gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Đơn giao hàng cũ có kiểu null được trả như `CANG_SOM`; Click & Collect giữ lịch hẹn nhận, không dùng các field giao hàng. Khung giờ dự kiến hiện ra sau khi Admin xác nhận. Bổ sung `ly_do_huy`, `thoi_diem_huy` (thời điểm hủy, đồng bộ với `ngay_huy`) và `nguoi_huy_loai` với ba giá trị `KHACH`, `CUA_HANG`, `HE_THONG`; lịch sử mỗi bước có ghi chú và `nguoi_thuc_hien_loai`, không có ID/tên người thực hiện. Đơn tự hủy hiển thị lý do mặc định `Tự động hủy do quá hạn nhận hàng`. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
+Trả snapshot đơn của chính khách: dòng hàng và giá đã chốt, địa chỉ snapshot hoặc địa chỉ cửa hàng nhận, lịch hẹn, `kieu_gio_giao`, `gio_giao_du_kien_tu`, `gio_giao_du_kien_den`, `ghi_chu_giao`, phí ship, giảm giá, tổng, phương thức/hình thức nhận và lịch sử trạng thái. Mỗi `items[]` giữ field cũ và bổ sung `san_pham_id`, `co_the_danh_gia`, `da_danh_gia`, `danh_gia_cua_toi`. `co_the_danh_gia` chỉ true khi đơn `THANH_CONG` và khách chưa có đánh giá cho sản phẩm; `da_danh_gia` tính cả đánh giá đang bị ẩn. `danh_gia_cua_toi` là `null` nếu chưa đánh giá, nếu có gồm `id`, `so_sao`, `noi_dung`, `ngay_tao`, `trang_thai_hien_thi`. Tất cả dòng hàng và đánh giá cá nhân được lấy bằng truy vấn gộp, không truy vấn riêng từng sản phẩm. Đơn giao hàng cũ có kiểu null được trả như `CANG_SOM`; Click & Collect giữ lịch hẹn nhận, không dùng các field giao hàng. Khung giờ dự kiến hiện ra sau khi Admin xác nhận. Bổ sung `ly_do_huy`, `thoi_diem_huy` (thời điểm hủy, đồng bộ với `ngay_huy`) và `nguoi_huy_loai` với ba giá trị `KHACH`, `CUA_HANG`, `HE_THONG`; lịch sử mỗi bước có ghi chú và `nguoi_thuc_hien_loai`, không có ID/tên người thực hiện. Đơn tự hủy hiển thị lý do mặc định `Tự động hủy do quá hạn nhận hàng`. Đơn không tồn tại và đơn của khách khác đều trả `404` với `errors.code = ORDER_NOT_FOUND`.
 
 ### `PATCH /api/orders/{id}/cancel`
 
@@ -1519,9 +1519,9 @@ Không có API cho Customer tự đặt trạng thái khác. `401` chưa đăng 
 
 ### `GET /api/products/{id}/reviews`
 
-Endpoint công khai cho sản phẩm đang hiển thị; phân trang bằng `page` và `per_page` (mặc định 10, tối đa 50). Chỉ lấy đánh giá đang hiển thị. `data.summary` có `diem_trung_binh` (null nếu chưa có), `tong_so` và `so_luong_theo_sao` cho đủ mức 1–5. Mỗi đánh giá chỉ có tên hiển thị đã che (ký tự đầu và `***`), số sao, nội dung, thời điểm; không trả email hoặc SĐT. Sản phẩm không tồn tại/đang ẩn trả `404 PRODUCT_NOT_FOUND`.
+Endpoint công khai cho sản phẩm đang hiển thị; phân trang bằng `page` và `per_page` (mặc định 10, tối đa 50). Chỉ lấy đánh giá đang hiển thị. `data.summary` có `diem_trung_binh` (null nếu chưa có), `tong_so` và `so_luong_theo_sao` cho đủ mức 1–5. Mỗi đánh giá chỉ có tên hiển thị đã che (ký tự đầu và `***`), số sao, nội dung, thời điểm; không trả email hoặc SĐT. Sản phẩm tồn khả dụng bằng 0 nhưng vẫn đang bán và thuộc danh mục hiển thị vẫn trả danh sách đánh giá và summary bình thường; chỉ sản phẩm không tồn tại, bị ẩn/ngừng bán hoặc thuộc danh mục ẩn trả `404 PRODUCT_NOT_FOUND`.
 
-`GET /api/products` và `GET /api/products/{id}` hiện không trả điểm đánh giá; dùng endpoint đánh giá riêng để không đổi response hiện có.
+`GET /api/products/{id}` và từng phần tử trong `GET /api/products` bổ sung `diem_trung_binh` (null nếu chưa có đánh giá hiển thị) và `so_danh_gia` (0 nếu chưa có). Đây là field bổ sung, không thay đổi field cũ. Chỉ đánh giá `trang_thai_hien_thi = 1` tham gia điểm và số lượng; aggregate được tính bằng join gộp theo sản phẩm, không N+1. Sau tạo/sửa/xóa hoặc admin ẩn/hiện đánh giá, giá trị được tính lại trên response kế tiếp.
 
 ### `POST /api/products/{id}/reviews`
 
@@ -1531,7 +1531,7 @@ Yêu cầu Customer đăng nhập, CSRF và đã mua sản phẩm đó trong ít
 {"so_sao": 5, "binh_luan": "Đánh giá kiểm thử"}
 ```
 
-`so_sao` là số nguyên 1–5; `binh_luan` tùy chọn, tối đa 1000 ký tự sau khi trim và bỏ thẻ HTML. Thành công trả `201`. Mỗi khách chỉ có một đánh giá cho mỗi sản phẩm, gắn với một đơn hoàn tất đủ điều kiện. Rate limit mặc định 5 lần tạo/15 phút theo khách, cấu hình tại `backend/config/business.php`.
+`so_sao` là số nguyên 1–5; `binh_luan` tùy chọn, tối đa 1000 ký tự sau khi trim và bỏ thẻ HTML. Có thể gọi endpoint này từ chi tiết đơn bằng `san_pham_id` của dòng hàng; body vẫn chỉ cần `so_sao` và `binh_luan`, không cần gửi `don_hang_id` hay `san_pham_id`. Thành công trả `201` với `data.review` gồm `id`, `san_pham_id`, `don_hang_id`, `so_sao`, `binh_luan`, `noi_dung` (alias bổ sung), `trang_thai_hien_thi`, `ngay_tao`, `ngay_cap_nhat`; UI có thể cập nhật ngay, còn dòng đơn sẽ trả `da_danh_gia: true` ở lần đọc kế tiếp. Mỗi khách chỉ có một đánh giá cho mỗi sản phẩm, gắn với một đơn hoàn tất đủ điều kiện. Rate limit mặc định 5 lần tạo/15 phút theo khách, cấu hình tại `backend/config/business.php`.
 
 Lỗi: `401` chưa đăng nhập; `403 REVIEW_NOT_ALLOWED` chưa có đơn hoàn tất chứa sản phẩm; `403 CSRF_INVALID`; `409 REVIEW_ALREADY_EXISTS`; `422` sai sao/nội dung; `429 REVIEW_RATE_LIMITED`; `404 PRODUCT_NOT_FOUND`.
 

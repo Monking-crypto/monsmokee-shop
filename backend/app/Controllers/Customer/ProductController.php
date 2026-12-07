@@ -170,11 +170,14 @@ final class ProductController
                         SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh,
                                s.ngay_tao,
                                COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
+                               review_summary.diem_trung_binh,
+                               COALESCE(review_summary.so_danh_gia, 0) AS so_danh_gia,
                                d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug,
                                ' . $priceExpression . ' AS gia_ban_hieu_luc
                         FROM san_pham s
                         JOIN danh_muc d ON d.id = s.danh_muc_id
                         ' . StockQuery::availableJoin('s') . '
+                        ' . $this->reviewSummaryJoin() . '
                         WHERE ' . $where . '
                      ) filtered
                      WHERE ' . implode(' AND ', $rangeConditions) . '
@@ -192,10 +195,13 @@ final class ProductController
                 $productsQuery = $this->pdo->prepare(
                     'SELECT s.id, s.ten_san_pham, s.gia_ban, s.hinh_anh,
                             COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
+                            review_summary.diem_trung_binh,
+                            COALESCE(review_summary.so_danh_gia, 0) AS so_danh_gia,
                             d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
                      FROM san_pham s
                      JOIN danh_muc d ON d.id = s.danh_muc_id
                      ' . StockQuery::availableJoin('s') . '
+                     ' . $this->reviewSummaryJoin() . '
                      WHERE ' . $where . '
                      ORDER BY ' . $sortOrders[$sort] . '
                      LIMIT ? OFFSET ?'
@@ -250,10 +256,13 @@ final class ProductController
         $query = $this->pdo->prepare(
             'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
                     s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
+                    review_summary.diem_trung_binh,
+                    COALESCE(review_summary.so_danh_gia, 0) AS so_danh_gia,
                     d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
              FROM san_pham s
              JOIN danh_muc d ON d.id = s.danh_muc_id
              ' . StockQuery::availableJoin('s') . '
+             ' . $this->reviewSummaryJoin() . '
              WHERE s.id = ? AND s.trang_thai = 1 AND d.trang_thai = 1
              LIMIT 1'
         );
@@ -293,20 +302,26 @@ final class ProductController
 
         $select = 'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
                           s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
+                          review_summary.diem_trung_binh,
+                          COALESCE(review_summary.so_danh_gia, 0) AS so_danh_gia,
                           d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
                    FROM san_pham s
                    JOIN danh_muc d ON d.id = s.danh_muc_id
                    ' . StockQuery::availableJoin('s') . '
+                   ' . $this->reviewSummaryJoin() . '
                    WHERE s.id <> ? AND s.trang_thai = 1 AND d.trang_thai = 1
                      AND COALESCE(available_stock.so_luong_ton, 0) > 0';
         $curated = $this->pdo->prepare(
             'SELECT s.id, s.ten_san_pham, s.mo_ta, s.hinh_anh, s.don_vi_tinh,
                     s.gia_ban, COALESCE(available_stock.so_luong_ton, 0) > 0 AS con_hang,
+                    review_summary.diem_trung_binh,
+                    COALESCE(review_summary.so_danh_gia, 0) AS so_danh_gia,
                     d.id AS danh_muc_id, d.ten_danh_muc, d.slug AS danh_muc_slug
              FROM san_pham_mua_kem x
              JOIN san_pham s ON s.id = x.san_pham_goi_y_id
              JOIN danh_muc d ON d.id = s.danh_muc_id
              ' . StockQuery::availableJoin('s') . '
+             ' . $this->reviewSummaryJoin() . '
              WHERE x.san_pham_id = ? AND s.id <> ?
                AND s.trang_thai = 1 AND d.trang_thai = 1
                AND COALESCE(available_stock.so_luong_ton, 0) > 0
@@ -423,6 +438,17 @@ final class ProductController
         $statement->execute();
     }
 
+    private function reviewSummaryJoin(): string
+    {
+        return 'LEFT JOIN (
+            SELECT san_pham_id, ROUND(AVG(so_sao), 2) AS diem_trung_binh,
+                   COUNT(*) AS so_danh_gia
+            FROM danh_gia
+            WHERE trang_thai_hien_thi = 1
+            GROUP BY san_pham_id
+        ) review_summary ON review_summary.san_pham_id = s.id';
+    }
+
     private function formatProduct(array $row, DateTimeImmutable $now, bool $includeDescription = false): array
     {
         $price = $this->promotionService->getEffectivePrice($row, $now);
@@ -434,6 +460,10 @@ final class ProductController
             'phan_tram_giam' => $price['phan_tram_giam'],
             'gia_ban_hieu_luc' => $price['gia_ban_hieu_luc'],
             'nhan_khuyen_mai' => $price['nguon'],
+            'diem_trung_binh' => $row['diem_trung_binh'] === null
+                ? null
+                : (float) $row['diem_trung_binh'],
+            'so_danh_gia' => (int) $row['so_danh_gia'],
             'anh_thumb' => $this->imageService->cardImagePath($row['hinh_anh']),
             'danh_muc' => [
                 'id' => (int) $row['danh_muc_id'],
