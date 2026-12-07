@@ -11,6 +11,11 @@ const root = qs('#customer-order-detail');
 const id = new URLSearchParams(location.search).get('id');
 let order;
 const reviewedProductIds = new Set();
+const reviewChannel = typeof BroadcastChannel === 'function'
+  ? new BroadcastChannel('monsmokee-product-reviews')
+  : null;
+
+window.addEventListener('pagehide', () => reviewChannel?.close(), { once: true });
 
 function renderAddress(address) {
   if (!address || typeof address !== 'object') return '—';
@@ -272,6 +277,7 @@ function openReviewDialog(product, trigger) {
         so_sao: selectedRating,
         binh_luan: comment.value.trim(),
       });
+      reviewChannel?.postMessage({ productId });
       reviewedProductIds.add(productId);
       updateReviewButtons(productId);
       setSending(false);

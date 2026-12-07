@@ -45,6 +45,10 @@
 .detail-reviews__heading h2{margin:4px 0 0;font-size:var(--fs-lg);font-weight:800}
 .detail-reviews__average{display:grid;gap:3px;text-align:right}
 .detail-reviews__average strong{color:var(--ms-green-dark);font-size:var(--fs-lg)}
+.detail-reviews__distribution{display:grid;gap:6px;max-width:460px}
+.detail-reviews__distribution-row{display:grid;grid-template-columns:48px minmax(0,1fr) 24px;align-items:center;gap:10px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.detail-reviews__distribution-row>span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.detail-reviews__distribution-row progress{width:100%;height:8px;overflow:hidden;border:0;border-radius:999px;background:var(--ms-green-soft);accent-color:var(--ms-green)}
 .detail-reviews__average span,.detail-review small,.detail-review__empty,.detail-reviews__empty,.detail-reviews__notice{color:var(--ms-muted);font-size:var(--fs-sm)}
 .detail-reviews__list{display:grid;gap:10px}
 .detail-review{padding:14px 0;border-top:1px solid var(--ms-border)}

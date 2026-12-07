@@ -15,6 +15,16 @@ const id = new URLSearchParams(location.search).get('id');
 let reviewPage = 1;
 let ownReviewExists = false;
 let reviewDraft = { stars: 5, comment: '' };
+const reviewChannel = typeof BroadcastChannel === 'function'
+  ? new BroadcastChannel('monsmokee-product-reviews')
+  : null;
+
+reviewChannel?.addEventListener('message', (event) => {
+  if (Number(event.data?.productId) !== Number(id)) return;
+  reviewPage = 1;
+  loadReviews();
+});
+window.addEventListener('pagehide', () => reviewChannel?.close(), { once: true });
 
 function renderLoading() {
   root.setAttribute('aria-busy', 'true');
@@ -113,13 +123,15 @@ function renderProduct(product) {
 }
 
 function renderReviews(data, user, authError = '') {
-  const summary = data.summary || {};
-  const reviews = Array.isArray(data.reviews) ? data.reviews : [];
-  const average = summary.diem_trung_binh === null || summary.diem_trung_binh === undefined
-    ? 'Chưa có'
-    : Number(summary.diem_trung_binh).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-  const count = Number(summary.tong_so) || 0;
-  const pagination = data.pagination || { page: 1, total_pages: 1 };
+  const summary = data?.summary || {};
+  const reviews = Array.isArray(data?.reviews) ? data.reviews : [];
+  const averageValue = summary.diem_trung_binh;
+  const average = typeof averageValue === 'number' && Number.isFinite(averageValue)
+    ? averageValue.toLocaleString('vi-VN', { maximumFractionDigits: 2 })
+    : 'Chưa có';
+  const count = Number.isSafeInteger(summary.tong_so) ? Math.max(0, summary.tong_so) : 0;
+  const distribution = summary.so_luong_theo_sao || {};
+  const pagination = data?.pagination || { page: 1, total_pages: 1 };
   const reviewRoot = document.createElement('section');
   reviewRoot.className = 'detail-reviews';
   reviewRoot.id = 'product-reviews';
@@ -127,14 +139,25 @@ function renderReviews(data, user, authError = '') {
   reviewRoot.innerHTML = `<div class="detail-reviews__heading"><div><p class="orders-eyebrow">ĐÁNH GIÁ SẢN PHẨM</p>
     <h2>Khách hàng nói gì?</h2></div><div class="detail-reviews__average"><strong>${escapeHtml(average)}</strong>
       <span>${count ? `${count} đánh giá` : 'Chưa có đánh giá'}</span></div></div>
-    ${reviews.length ? `<div class="detail-reviews__list">${reviews.map((review) => {
+    <div class="detail-reviews__distribution" aria-label="Phân bố số lượng đánh giá theo sao">
+      ${[5, 4, 3, 2, 1].map((stars) => {
+        const starCount = Number.isSafeInteger(distribution[String(stars)])
+          ? Math.max(0, distribution[String(stars)])
+          : 0;
+        return `<div class="detail-reviews__distribution-row"><span>${stars} sao</span>
+          <progress max="${Math.max(count, 1)}" value="${starCount}" aria-label="${stars} sao: ${starCount} đánh giá">${starCount}</progress>
+          <span>${starCount}</span></div>`;
+      }).join('')}
+    </div>
+    ${count === 0 ? '<p class="detail-reviews__empty">Sản phẩm chưa có đánh giá.</p>'
+      : reviews.length ? `<div class="detail-reviews__list">${reviews.map((review) => {
       const stars = Math.max(0, Math.min(5, Number(review.so_sao) || 0));
       return `<article class="detail-review">
       <div class="detail-review__head"><strong>${escapeHtml(review.ten_hien_thi)}</strong><span>${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}</span></div>
       ${review.binh_luan ? `<p>${escapeHtml(review.binh_luan).replace(/\r?\n/g, '<br>')}</p>` : '<p class="detail-review__empty">Khách hàng không để lại nhận xét.</p>'}
       <small>${escapeHtml(formatDate(review.ngay_tao))}</small>
     </article>`;
-    }).join('')}</div>` : '<p class="detail-reviews__empty">Sản phẩm chưa có đánh giá.</p>'}
+    }).join('')}</div>` : '<p class="detail-reviews__empty">Chưa có đánh giá hiển thị trên trang này.</p>'}
     ${Number(pagination.total_pages) > 1 ? `<div class="detail-reviews__pagination">
       <button id="review-prev" class="ms-btn ms-btn--ghost" type="button" ${reviewPage <= 1 ? 'disabled' : ''}>Trước</button>
       <span>Trang ${reviewPage}/${Number(pagination.total_pages)}</span>

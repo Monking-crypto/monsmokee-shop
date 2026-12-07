@@ -201,6 +201,38 @@ export function toOrderListItemView(raw) {
   };
 }
 
+export function toReviewResponseView(raw) {
+  const data = objectOrEmpty(raw);
+  const sourceSummary = objectOrEmpty(data.summary);
+  const sourceCounts = objectOrEmpty(sourceSummary.so_luong_theo_sao);
+  const reviews = (Array.isArray(data.reviews) ? data.reviews : []).map((rawReview) => {
+    const review = objectOrEmpty(rawReview);
+    return {
+      id: integer(review.id),
+      ten_hien_thi: typeof review.ten_hien_thi === 'string' ? review.ten_hien_thi : '',
+      so_sao: Math.min(5, Math.max(0, integer(review.so_sao))),
+      binh_luan: typeof review.binh_luan === 'string' ? review.binh_luan : '',
+      ngay_tao: typeof review.ngay_tao === 'string' ? review.ngay_tao : '',
+    };
+  });
+  const distribution = Object.fromEntries([1, 2, 3, 4, 5].map((stars) => [
+    String(stars),
+    Math.max(0, integer(sourceCounts[String(stars)])),
+  ]));
+  const average = sourceSummary.diem_trung_binh;
+
+  return {
+    ...data,
+    reviews,
+    summary: {
+      diem_trung_binh: typeof average === 'number' && Number.isFinite(average) ? average : null,
+      tong_so: Math.max(0, integer(sourceSummary.tong_so)),
+      so_luong_theo_sao: distribution,
+    },
+    pagination: toPaginationView(data.pagination, reviews.length),
+  };
+}
+
 export function toOrderView(raw) {
   const order = objectOrEmpty(raw);
   const summary = objectOrEmpty(order.summary);
@@ -282,6 +314,7 @@ function normalizeArray(data, key, mapper) {
 
 export function fromApiResponse(path, raw, method = 'GET') {
   const route = path.split('?')[0];
+  if (method === 'GET' && /^\/products\/\d+\/reviews$/.test(route)) return toReviewResponseView(raw);
   if (route === '/categories' || route === '/admin/categories') {
     return normalizeArray(raw, 'categories', toCategoryView);
   }
