@@ -50,6 +50,10 @@
 @adminOrderFromDate =
 @adminOrderToDate =
 @adminOrderSearch =
+@deliveryPreference = CANG_SOM
+@deliveryWindowFrom =
+@deliveryWindowTo =
+@deliveryWindowNote =
 @statisticsFrom =
 @statisticsTo =
 @statisticsGroup = day
@@ -174,7 +178,8 @@ X-CSRF-Token: {{csrfForCheckoutPreview.response.body.data.csrf_token}}
 
 {
   "hinh_thuc_nhan": "GIAO_HANG",
-  "khu_vuc_id": {{deliveryAreaId}}
+  "khu_vuc_id": {{deliveryAreaId}},
+  "kieu_gio_giao": "{{deliveryPreference}}"
 }
 
 ### Tạo đơn giao hàng - chỉ gửi thông tin nhận; không gửi giá hoặc phí từ client
@@ -194,6 +199,7 @@ X-CSRF-Token: {{csrfForCreateOrder.response.body.data.csrf_token}}
   "so_dien_thoai": "{{orderReceiverPhone}}",
   "dia_chi": "{{orderAddress}}",
   "khu_vuc_id": {{deliveryAreaId}},
+  "kieu_gio_giao": "{{deliveryPreference}}",
   "phuong_thuc_thanh_toan": "COD"
 }
 
@@ -885,6 +891,7 @@ GET http://localhost/monsmokee/backend/public/api/admin/batches?product_id={{sto
 GET http://localhost/monsmokee/backend/public/api/admin/batches?product_id={{stockProductId}}&expired=1
 
 ### Admin: lịch sử kho theo sản phẩm
+# Phiếu nhập trả ma_phieu; tồn đầu kỳ có loai_giao_dich = TON_DAU_KY (migration 014)
 GET http://localhost/monsmokee/backend/public/api/admin/stock-history?product_id={{stockProductId}}&page=1&per_page=20
 
 ### Admin: sản phẩm có tồn không quá ngưỡng tối thiểu
@@ -983,10 +990,13 @@ GET http://localhost/monsmokee/backend/public/api/admin/orders/summary
 ### 17A Admin: danh sách mới nhất; bộ lọc có thể để trống
 GET http://localhost/monsmokee/backend/public/api/admin/orders?page=1&per_page=20&trang_thai={{adminOrderStatus}}&hinh_thuc_nhan={{adminOrderType}}&tu_ngay={{adminOrderFromDate}}&den_ngay={{adminOrderToDate}}&q={{adminOrderSearch}}
 
-### 17A Admin: chi tiết đơn và lô đã trừ (điền adminOrderId)
+### 17A/27 Admin: chi tiết đơn và lô đã trừ (điền adminOrderId)
+# Click & Collect trả hinh_thuc_nhan=CLICK_COLLECT và gio_hen_lay; giao hàng trả gio_hen_lay=null.
+# dia_chi_nhan.chi_tiet tách biệt với dia_chi_nhan.phuong_xa/quan_huyen/tinh.
+# Sau khi xác nhận giao hàng, trả kieu_gio_giao và gio_giao_du_kien_tu/den, ghi_chu_giao.
 GET http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}
 
-### 17A/25 Admin: xác nhận đơn; email chủ đơn được gửi sau response nếu switch bật
+### 17A/25/27 Admin: xác nhận; Giao hàng bắt buộc khung giờ hợp lệ, Click & Collect bỏ qua các field giờ giao
 # @name csrfOrderConfirm
 GET http://localhost/monsmokee/backend/public/api/csrf
 
@@ -994,7 +1004,26 @@ PATCH http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}
 Content-Type: application/json
 X-CSRF-Token: {{csrfOrderConfirm.response.body.data.csrf_token}}
 
-{}
+{
+  "gio_giao_du_kien_tu": "{{deliveryWindowFrom}}",
+  "gio_giao_du_kien_den": "{{deliveryWindowTo}}",
+  "ghi_chu_giao": "{{deliveryWindowNote}}"
+}
+
+### 27 Admin: sửa khung giờ giao trước khi đơn hoàn tất/hủy; gửi email cập nhật sau response
+# @name csrfDeliveryWindow
+GET http://localhost/monsmokee/backend/public/api/csrf
+
+###
+PATCH http://localhost/monsmokee/backend/public/api/admin/orders/{{adminOrderId}}/delivery-window
+Content-Type: application/json
+X-CSRF-Token: {{csrfDeliveryWindow.response.body.data.csrf_token}}
+
+{
+  "gio_giao_du_kien_tu": "{{deliveryWindowFrom}}",
+  "gio_giao_du_kien_den": "{{deliveryWindowTo}}",
+  "ghi_chu_giao": "{{deliveryWindowNote}}"
+}
 
 ### 17A/25 Admin: hoàn tất; email mặc định tắt, cấu hình order_notifications.completed
 # @name csrfOrderComplete

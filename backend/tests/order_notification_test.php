@@ -128,7 +128,9 @@ $pdo->exec(
         phuong_thuc_thanh_toan TEXT NOT NULL DEFAULT 'COD',
         trang_thai TEXT NOT NULL, da_tru_kho INTEGER NOT NULL DEFAULT 0,
         ly_do_huy TEXT NULL, ngay_huy TEXT NULL, nguoi_xu_ly_id INTEGER NULL,
-        gio_hen_lay TEXT NULL, tong_tien_hang INTEGER NOT NULL,
+        gio_hen_lay TEXT NULL, kieu_gio_giao TEXT NULL,
+        gio_giao_du_kien_tu TEXT NULL, gio_giao_du_kien_den TEXT NULL,
+        ghi_chu_giao TEXT NULL, tong_tien_hang INTEGER NOT NULL,
         so_tien_duoc_giam INTEGER NOT NULL, phi_van_chuyen INTEGER NOT NULL,
         tong_thanh_toan INTEGER NOT NULL, ngay_xac_nhan TEXT NULL,
         ngay_hoan_thanh TEXT NULL, ngay_tao TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -256,8 +258,17 @@ $business = [
         'phone' => null,
         'open_time' => '07:00',
         'close_time' => '21:30',
+        'click_collect_windows' => [
+            ['open' => '07:00', 'close' => '12:00'],
+            ['open' => '13:00', 'close' => '21:30'],
+        ],
     ],
     'click_collect' => ['auto_cancel_hours' => 48],
+    'delivery_window' => [
+        'days_ahead' => 1,
+        'max_duration_hours' => 3,
+        'start_past_tolerance_seconds' => 120,
+    ],
     'order_notifications' => ['completed' => true],
 ];
 $sender = new RecordingOrderNotificationSender();
@@ -319,10 +330,40 @@ $customerCancelled = $dispatch(
 $assert(($customerCancelled['success'] ?? false) === true, 'Customer cancellation should succeed');
 
 $_SESSION = ['user_id' => 9, 'user_role' => 'Admin', 'admin_otp_verified' => true];
+$notificationDeliveryDate = (new DateTimeImmutable(
+    'tomorrow 09:00',
+    new DateTimeZone('Asia/Ho_Chi_Minh')
+))->format('Y-m-d');
+$notificationWindow = [
+    'gio_giao_du_kien_tu' => $notificationDeliveryDate . 'T09:00',
+    'gio_giao_du_kien_den' => $notificationDeliveryDate . 'T10:00',
+    'ghi_chu_giao' => 'Gọi trước khi giao',
+];
 $confirmed = $dispatch(
-    static fn(Request $request) => $adminController->confirm($request, ['id' => (string) $completedFlowOrderId])
+    static fn(Request $request) => $adminController->confirm($request, ['id' => (string) $completedFlowOrderId]),
+    $notificationWindow
 );
 $assert(($confirmed['data']['trang_thai'] ?? null) === 'DANG_GIAO', 'Confirmation should update order status');
+$updatedNotificationWindow = [
+    'gio_giao_du_kien_tu' => $notificationDeliveryDate . 'T10:00',
+    'gio_giao_du_kien_den' => $notificationDeliveryDate . 'T11:00',
+    'ghi_chu_giao' => 'Đã đổi lịch',
+];
+$adminOrderService->updateDeliveryWindow(
+    $completedFlowOrderId,
+    9,
+    $updatedNotificationWindow
+);
+$notificationService->notify(
+    $completedFlowOrderId,
+    OrderNotificationService::DELIVERY_WINDOW_UPDATED
+);
+$assert(
+    str_contains($sender->messages[array_key_last($sender->messages)]['text'], 'Cập nhật giờ giao')
+        && str_contains($sender->messages[array_key_last($sender->messages)]['text'], '10:00')
+        && str_contains($sender->messages[array_key_last($sender->messages)]['text'], 'Đã đổi lịch'),
+    'Delivery window update email must contain the updated window and note'
+);
 $completed = $dispatch(
     static fn(Request $request) => $adminController->complete($request, ['id' => (string) $completedFlowOrderId])
 );
@@ -337,9 +378,10 @@ $autoCancelledCount = $autoService->autoCancelOverdue(
     )
 );
 $assert($autoCancelledCount === 1, 'Automatic cancellation callback should run after the commit');
-$assert(count($sender->messages) === 1, 'CLI auto-cancellation should send immediately after committing');
+$assert(count($sender->messages) === 2, 'CLI auto-cancellation should send immediately after committing');
+$autoCancelMessage = $sender->messages[array_key_last($sender->messages)];
 $assert(
-    str_contains($sender->messages[0]['text'], 'Tự động hủy do quá hạn nhận hàng'),
+    str_contains($autoCancelMessage['text'], 'Tự động hủy do quá hạn nhận hàng'),
     'Automatic cancellation email must use the default cancellation reason'
 );
 
@@ -383,9 +425,18 @@ $defaultSwitchSender = new RecordingOrderNotificationSender();
 ]))->notify($adminOrderId, OrderNotificationService::STORE_CANCELLED);
 (new OrderNotificationService($pdo, $defaultSwitchSender, [
     'store' => $business['store'],
-    'order_notifications' => ['store_cancelled' => false, 'completed' => false],
+    'order_notifications' => [
+        'store_cancelled' => false,
+        'delivery_window_updated' => false,
+        'completed' => false,
+    ],
 ]))
     ->notify($completedFlowOrderId, OrderNotificationService::COMPLETED);
+$disabledWindowSender = new OrderNotificationService($pdo, new RecordingOrderNotificationSender(), [
+    'store' => $business['store'],
+    'order_notifications' => ['delivery_window_updated' => false],
+]);
+$disabledWindowSender->notify($completedFlowOrderId, OrderNotificationService::DELIVERY_WINDOW_UPDATED);
 $assert($defaultSwitchSender->messages === [], 'Disabled notification switches must not send email');
 
 $outboxDir = dirname(__DIR__) . '/storage/mail_outbox';
@@ -396,23 +447,40 @@ $logNotificationService = new OrderNotificationService(
     $business
 );
 $logNotificationService->notify($unsafeReasonOrderId, OrderNotificationService::STORE_CANCELLED);
+$logNotificationService->notify(
+    $completedFlowOrderId,
+    OrderNotificationService::DELIVERY_WINDOW_UPDATED
+);
 $outboxFiles = array_values(array_filter(
     glob($outboxDir . '/*.txt') ?: [],
     static fn(string $path): bool => !isset($outboxBefore[$path])
 ));
 $outboxChecks = [];
 try {
-    $assert(count($outboxFiles) === 1, 'MAIL_DRIVER=log notification must create one outbox file');
+    $assert(count($outboxFiles) === 2, 'MAIL_DRIVER=log notifications must create both outbox files');
+    $outboxContents = [];
+    $outboxHtmlBodies = [];
     if ($outboxFiles !== []) {
-        $outboxContent = (string) file_get_contents($outboxFiles[0]);
-        $outboxHtml = explode("\n\nVăn bản:\n", $outboxContent, 2)[0] ?? $outboxContent;
-        $outboxChecks = [
-            str_contains($outboxContent, 'Đến: customer-a@example.invalid'),
-            str_contains($outboxContent, 'MAIL-HTML-ESCAPE'),
-            str_contains($outboxHtml, '&lt;img src=x onerror=alert(1)&gt;'),
-            !str_contains($outboxHtml, '<img src=x onerror=alert(1)>'),
-        ];
+        foreach ($outboxFiles as $file) {
+            $content = (string) file_get_contents($file);
+            $outboxContents[] = $content;
+            $htmlParts = explode("\n\nHTML:\n", $content, 2);
+            if (isset($htmlParts[1])) {
+                $outboxHtmlBodies[] = explode("\n\nVăn bản:\n", $htmlParts[1], 2)[0];
+            }
+        }
     }
+    $allOutboxContent = implode("\n", $outboxContents);
+    $allOutboxHtml = implode("\n", $outboxHtmlBodies);
+    $outboxChecks = [
+        str_contains($allOutboxContent, 'Đến: customer-a@example.invalid'),
+        str_contains($allOutboxContent, 'MAIL-HTML-ESCAPE'),
+        str_contains($allOutboxHtml, '&lt;img src=x onerror=alert(1)&gt;'),
+        !str_contains($allOutboxHtml, '<img src=x onerror=alert(1)>'),
+        str_contains($allOutboxContent, 'Cập nhật giờ giao hàng'),
+        str_contains($allOutboxContent, '11:00'),
+        str_contains($allOutboxContent, 'Đã đổi lịch'),
+    ];
     $assert(
         !in_array(false, $outboxChecks, true) && $outboxChecks !== [],
         'Log outbox must target the owner and HTML-escape the cancellation reason; checks='
@@ -428,20 +496,22 @@ try {
 
 register_shutdown_function(static function () use ($assert, $sender, $outboxFiles): void {
     try {
-        $assert(count($sender->messages) === 5, 'Expected one email for each successful enabled event');
+        $assert(count($sender->messages) === 6, 'Expected one email for each successful enabled event');
         $recipients = array_column($sender->messages, 'email');
         $assert(
             !in_array('customer-b@example.invalid', $recipients, true)
                 && count(array_filter(
                     $recipients,
                     static fn(string $email): bool => $email === 'customer-a@example.invalid'
-                )) === 5,
+                )) === 6,
             'Notifications must go only to the order owner'
         );
         $messages = implode("\n", array_column($sender->messages, 'html'));
         $assert(str_contains($messages, 'Rút &amp; kiểm tra'), 'Admin cancellation reason must be escaped in HTML');
         $assert(str_contains($messages, 'MAIL-CUSTOMER-CANCEL'), 'Customer cancellation confirmation email is missing');
         $assert(str_contains($messages, 'MAIL-COMPLETE-FLOW'), 'Enabled completion notification is missing');
+        $assert(str_contains($messages, 'Khung giờ giao dự kiến'), 'Confirmation email must contain the delivery window');
+        $assert(str_contains($messages, 'Đã đổi lịch'), 'Confirmation email must contain the delivery note');
         $assert(
             count(Logger::$errors) === 1
                 && str_contains(Logger::$errors[0], 'event=store_cancelled')

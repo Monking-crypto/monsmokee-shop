@@ -910,7 +910,7 @@ final class ProductAdminController
             'INSERT INTO lich_su_kho
                 (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
                  tham_chieu_loai, tham_chieu_id, nguoi_thuc_hien_id, ghi_chu)
-             VALUES (?, \'NHAP_KHO\', ?, ?, \'PHIEU_NHAP\', ?, ?, ?)'
+             VALUES (?, \'TON_DAU_KY\', ?, ?, \'PHIEU_NHAP\', ?, ?, ?)'
         );
         $history->execute([
             $productId,

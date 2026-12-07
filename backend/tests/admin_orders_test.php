@@ -5,6 +5,7 @@ date_default_timezone_set('Asia/Ho_Chi_Minh');
 
 require dirname(__DIR__) . '/core/Request.php';
 require dirname(__DIR__) . '/core/Response.php';
+require dirname(__DIR__) . '/core/Logger.php';
 require dirname(__DIR__) . '/core/Session.php';
 require dirname(__DIR__) . '/core/Csrf.php';
 require dirname(__DIR__) . '/core/Router.php';
@@ -13,6 +14,8 @@ require dirname(__DIR__) . '/app/Middleware/AdminMiddleware.php';
 require dirname(__DIR__) . '/app/Middleware/CsrfMiddleware.php';
 require dirname(__DIR__) . '/app/Services/StockQuery.php';
 require dirname(__DIR__) . '/app/Services/OrderAdminService.php';
+require dirname(__DIR__) . '/app/Services/Mail/OrderNotificationSenderInterface.php';
+require dirname(__DIR__) . '/app/Services/OrderNotificationService.php';
 require dirname(__DIR__) . '/app/Controllers/Admin/OrderAdminController.php';
 
 use App\Controllers\Admin\OrderAdminController;
@@ -101,6 +104,8 @@ $pdo->exec(
         phuong_thuc_thanh_toan TEXT NOT NULL, trang_thai TEXT NOT NULL,
         dia_chi_chi_tiet TEXT NULL, tinh_snapshot TEXT NULL, quan_huyen_snapshot TEXT NULL,
         phuong_xa_snapshot TEXT NULL, gio_hen_lay TEXT NULL, thoi_gian_giao_du_kien TEXT NULL,
+        kieu_gio_giao TEXT NULL, gio_giao_du_kien_tu TEXT NULL,
+        gio_giao_du_kien_den TEXT NULL, ghi_chu_giao TEXT NULL,
         tong_tien_hang INTEGER NOT NULL, so_tien_duoc_giam INTEGER NOT NULL,
         phi_ship_tam_tinh INTEGER NOT NULL, phi_van_chuyen INTEGER NOT NULL,
         tong_thanh_toan INTEGER NOT NULL, ghi_chu TEXT NULL, ly_do_huy TEXT NULL,
@@ -154,8 +159,25 @@ $pdo->exec(
 
 $service = new OrderAdminService($pdo, [
     'click_collect' => ['auto_cancel_hours' => 48],
-    'store' => ['address' => 'Địa chỉ cửa hàng kiểm thử'],
+    'store' => [
+        'address' => 'Địa chỉ cửa hàng kiểm thử',
+        'click_collect_windows' => [
+            ['open' => '07:00', 'close' => '12:00'],
+            ['open' => '13:00', 'close' => '21:30'],
+        ],
+    ],
+    'delivery_window' => [
+        'days_ahead' => 1,
+        'max_duration_hours' => 3,
+        'start_past_tolerance_seconds' => 120,
+    ],
 ]);
+$serviceNow = new DateTimeImmutable('2026-12-07 08:00:00', new DateTimeZone('Asia/Ho_Chi_Minh'));
+$validDeliveryWindow = [
+    'gio_giao_du_kien_tu' => '2026-12-07T09:00',
+    'gio_giao_du_kien_den' => '2026-12-07T10:00',
+    'ghi_chu_giao' => 'Gọi trước khi giao',
+];
 $insertOrder = static function (
     string $code,
     string $status,
@@ -217,7 +239,7 @@ $assertThrows = static function (callable $action, int $status, string $code, st
     [2, 2, 'Sản phẩm thiếu'],
 ]);
 $shortage = $assertThrows(
-    static fn() => $service->confirm($shortageOrderId, 2),
+    static fn() => $service->confirm($shortageOrderId, 2, $validDeliveryWindow, $serviceNow),
     409,
     'INSUFFICIENT_STOCK',
     'Insufficient inventory confirmation'
@@ -231,7 +253,7 @@ $assert((int) $pdo->query('SELECT COUNT(*) FROM don_hang_lo_hang')->fetchColumn(
 [$fefoOrderId, $fefoLines] = $insertOrder('TEST-ORDER-FEFO', 'CHO_XU_LY', [
     [1, 7, 'Sản phẩm FEFO'],
 ]);
-$confirmed = $service->confirm($fefoOrderId, 2);
+$confirmed = $service->confirm($fefoOrderId, 2, $validDeliveryWindow, $serviceNow);
 $assert($confirmed['trang_thai'] === 'DANG_GIAO', 'Delivery confirmation status should be DANG_GIAO');
 $lotQuantities = $pdo->query('SELECT id, so_luong_con FROM lo_hang WHERE san_pham_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
 $assert((int) $lotQuantities[1] === 0 && (int) $lotQuantities[2] === 7, 'FEFO must consume earliest unexpired lot first and split across lots');
@@ -244,7 +266,7 @@ $allocations->execute([$fefoLines[1]]);
 $assert($allocations->fetchAll(PDO::FETCH_KEY_PAIR) === [1 => 4, 2 => 3], 'Order-to-lot allocations must match FEFO quantities');
 $assert((int) $pdo->query("SELECT COUNT(*) FROM lich_su_kho WHERE tham_chieu_id = $fefoOrderId AND loai_giao_dich = 'BAN_HANG'")->fetchColumn() === 1, 'Confirmation must record stock history');
 $assertThrows(
-    static fn() => $service->confirm($fefoOrderId, 2),
+    static fn() => $service->confirm($fefoOrderId, 2, $validDeliveryWindow, $serviceNow),
     409,
     'ORDER_INVALID_TRANSITION',
     'Double confirmation'
@@ -262,7 +284,7 @@ $assertThrows(
     [1, 5, 'Sản phẩm FEFO'],
 ]);
 $beforeLots = $pdo->query('SELECT id, so_luong_con FROM lo_hang WHERE san_pham_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
-$service->confirm($restoreOrderId, 2);
+$service->confirm($restoreOrderId, 2, $validDeliveryWindow, $serviceNow);
 $service->cancel($restoreOrderId, 'Khách yêu cầu hủy', 2);
 $afterLots = $pdo->query('SELECT id, so_luong_con FROM lo_hang WHERE san_pham_id = 1 ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
 $assert($beforeLots === $afterLots, 'Cancel after confirmation must restore exact lots');
@@ -298,6 +320,101 @@ $assertThrows(
     'ORDER_INVALID_TRANSITION',
     'Complete canceled order'
 );
+$windowOrderId = $insertOrder('TEST-ORDER-WINDOW', 'CHO_XU_LY', [
+    [1, 1, 'Sản phẩm FEFO'],
+])[0];
+$lotsBeforeInvalidWindow = $pdo->query(
+    'SELECT id, so_luong_con FROM lo_hang ORDER BY id'
+)->fetchAll(PDO::FETCH_KEY_PAIR);
+$missingWindow = $assertThrows(
+    static fn() => $service->confirm($windowOrderId, 2, [], $serviceNow),
+    422,
+    'DELIVERY_WINDOW_REQUIRED',
+    'Delivery confirmation without a time window'
+);
+$assert($lotsBeforeInvalidWindow === $pdo->query(
+    'SELECT id, so_luong_con FROM lo_hang ORDER BY id'
+)->fetchAll(PDO::FETCH_KEY_PAIR), 'Missing delivery window must not deduct stock');
+$invalidWindows = [
+    ['gio_giao_du_kien_tu' => '2026-12-07T07:30', 'gio_giao_du_kien_den' => '2026-12-07T08:30'],
+    ['gio_giao_du_kien_tu' => '2026-12-07T10:00', 'gio_giao_du_kien_den' => '2026-12-07T09:00'],
+    ['gio_giao_du_kien_tu' => '2026-12-07T08:00', 'gio_giao_du_kien_den' => '2026-12-07T11:01'],
+    ['gio_giao_du_kien_tu' => '2026-12-09T09:00', 'gio_giao_du_kien_den' => '2026-12-09T10:00'],
+    ['gio_giao_du_kien_tu' => '2026-12-07T11:30', 'gio_giao_du_kien_den' => '2026-12-07T13:30'],
+    ['gio_giao_du_kien_tu' => '2026-12-07T06:00', 'gio_giao_du_kien_den' => '2026-12-07T07:00'],
+];
+foreach ($invalidWindows as $invalidWindow) {
+    $invalidWindowError = $assertThrows(
+        static fn() => $service->confirm($windowOrderId, 2, $invalidWindow, $serviceNow),
+        422,
+        'INVALID_DELIVERY_WINDOW',
+        'Invalid delivery window'
+    );
+    $assert($invalidWindowError->errors['code'] === 'INVALID_DELIVERY_WINDOW', 'Invalid window error code mismatch');
+}
+$validWindowConfirm = $service->confirm($windowOrderId, 2, $validDeliveryWindow, $serviceNow);
+$savedWindow = $pdo->query(
+    'SELECT gio_giao_du_kien_tu, gio_giao_du_kien_den, ghi_chu_giao
+     FROM don_hang WHERE id = ' . $windowOrderId
+)->fetch(PDO::FETCH_ASSOC);
+$assert(
+    $validWindowConfirm['trang_thai'] === 'DANG_GIAO'
+        && $savedWindow['gio_giao_du_kien_tu'] === '2026-12-07 09:00:00'
+        && $savedWindow['gio_giao_du_kien_den'] === '2026-12-07 10:00:00'
+        && $savedWindow['ghi_chu_giao'] === 'Gọi trước khi giao',
+    'Valid delivery window must be stored atomically with order confirmation'
+);
+$adminListOrder = $service->index(['q' => 'TEST-ORDER-WINDOW'])['orders'][0] ?? [];
+$assert(
+    $adminListOrder['kieu_gio_giao'] === 'CANG_SOM'
+        && $adminListOrder['gio_giao_du_kien_tu'] === '2026-12-07 09:00:00'
+        && $adminListOrder['gio_giao_du_kien_den'] === '2026-12-07 10:00:00'
+        && $adminListOrder['ghi_chu_giao'] === 'Gọi trước khi giao',
+    'Admin order list must expose delivery preference, confirmed window, and note'
+);
+$adminDetailOrder = $service->show($windowOrderId)['order'];
+$assert(
+    $adminDetailOrder['gio_giao_du_kien_tu'] === '2026-12-07 09:00:00'
+        && $adminDetailOrder['gio_giao_du_kien_den'] === '2026-12-07 10:00:00'
+        && $adminDetailOrder['ghi_chu_giao'] === 'Gọi trước khi giao',
+    'Admin order detail must expose confirmed delivery window fields'
+);
+$updatedWindow = $service->updateDeliveryWindow(
+    $windowOrderId,
+    2,
+    [
+        'gio_giao_du_kien_tu' => '2026-12-07T10:00',
+        'gio_giao_du_kien_den' => '2026-12-07T11:00',
+        'ghi_chu_giao' => 'Đã đổi giờ',
+    ],
+    $serviceNow
+);
+$windowHistory = $pdo->prepare(
+    'SELECT trang_thai_cu, trang_thai_moi, ghi_chu
+     FROM lich_su_don_hang WHERE don_hang_id = ? ORDER BY id DESC LIMIT 1'
+);
+$windowHistory->execute([$windowOrderId]);
+$windowHistoryRow = $windowHistory->fetch(PDO::FETCH_ASSOC);
+$assert(
+    $updatedWindow['gio_giao_du_kien_tu'] === '2026-12-07 10:00:00'
+        && $windowHistoryRow['trang_thai_cu'] === 'DANG_GIAO'
+        && $windowHistoryRow['trang_thai_moi'] === 'DANG_GIAO'
+        && str_contains($windowHistoryRow['ghi_chu'], 'Admin cập nhật khung giờ giao'),
+    'Updating a confirmed delivery window must persist and add order history'
+);
+$service->complete($windowOrderId, 2);
+$assertThrows(
+    static fn() => $service->updateDeliveryWindow($windowOrderId, 2, $validDeliveryWindow, $serviceNow),
+    409,
+    'ORDER_INVALID_TRANSITION',
+    'Update completed delivery window'
+);
+$assertThrows(
+    static fn() => $service->updateDeliveryWindow($unconfirmedOrderId, 2, $validDeliveryWindow, $serviceNow),
+    409,
+    'ORDER_INVALID_TRANSITION',
+    'Update canceled delivery window'
+);
 
 $futureAppointment = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi_Minh')))
     ->modify('+2 hours')
@@ -311,6 +428,10 @@ $futureAppointment = (new DateTimeImmutable('now', new DateTimeZone('Asia/Ho_Chi
 );
 $collectConfirmed = $service->confirm($collectOrderId, 2);
 $assert($collectConfirmed['trang_thai'] === 'CHO_LAY_HANG', 'Click & Collect confirmation must enter CHO_LAY_HANG');
+$assert(
+    $pdo->query('SELECT gio_giao_du_kien_tu FROM don_hang WHERE id = ' . $collectOrderId)->fetchColumn() === null,
+    'Click & Collect confirmation must not require or persist a delivery window'
+);
 $collectCompleted = $service->complete($collectOrderId, 2);
 $assert($collectCompleted['trang_thai'] === 'THANH_CONG', 'Click & Collect order can complete after confirmation');
 
@@ -348,6 +469,7 @@ $router->get('/api/admin/orders', [$controller, 'index'], [$verifiedAdmin]);
 $router->get('/api/admin/orders/summary', [$controller, 'summary'], [$verifiedAdmin]);
 $router->get('/api/admin/orders/{id}', [$controller, 'show'], [$verifiedAdmin]);
 $router->patch('/api/admin/orders/{id}/confirm', [$controller, 'confirm'], [$verifiedAdmin, $adminCsrf]);
+$router->patch('/api/admin/orders/{id}/delivery-window', [$controller, 'updateDeliveryWindow'], [$verifiedAdmin, $adminCsrf]);
 $router->patch('/api/admin/orders/{id}/complete', [$controller, 'complete'], [$verifiedAdmin, $adminCsrf]);
 $router->patch('/api/admin/orders/{id}/cancel', [$controller, 'cancel'], [$verifiedAdmin, $adminCsrf]);
 $dispatch = static function (
@@ -384,14 +506,83 @@ $assert($customerStatus === 403, 'Customer calling admin route must return 403')
 $_SESSION = ['user_id' => 2, 'user_role' => 'Admin', 'admin_otp_verified' => true, 'csrf_token' => 'valid-test-token'];
 [$missingCsrfStatus] = $dispatch('PATCH', '/api/admin/orders/1/confirm');
 $assert($missingCsrfStatus === 403, 'Admin write without CSRF must return 403');
+$routeWindowOrderId = $insertOrder('TEST-ORDER-WINDOW-ROUTE', 'CHO_XU_LY', [
+    [1, 1, 'Sản phẩm FEFO'],
+])[0];
+$routeDeliveryDate = (new DateTimeImmutable(
+    'tomorrow 09:00',
+    new DateTimeZone('Asia/Ho_Chi_Minh')
+))->format('Y-m-d');
+$routeWindowBody = [
+    'gio_giao_du_kien_tu' => $routeDeliveryDate . 'T09:00',
+    'gio_giao_du_kien_den' => $routeDeliveryDate . 'T10:00',
+    'ghi_chu_giao' => 'Khung giờ xác nhận qua API',
+];
+[$routeConfirmStatus, $routeConfirmResponse] = $dispatch(
+    'PATCH',
+    '/api/admin/orders/' . $routeWindowOrderId . '/confirm',
+    $routeWindowBody,
+    'valid-test-token'
+);
+$assert(
+    $routeConfirmStatus === 200
+        && ($routeConfirmResponse['data']['gio_giao_du_kien_tu'] ?? null) === $routeDeliveryDate . ' 09:00:00',
+    'Admin confirm endpoint must store and return the delivery time window'
+);
+[$routeEditMissingCsrfStatus] = $dispatch(
+    'PATCH',
+    '/api/admin/orders/' . $routeWindowOrderId . '/delivery-window',
+    $routeWindowBody
+);
+$assert($routeEditMissingCsrfStatus === 403, 'Delivery window edit endpoint must require CSRF');
+$routeWindowBody['gio_giao_du_kien_tu'] = $routeDeliveryDate . 'T10:00';
+$routeWindowBody['gio_giao_du_kien_den'] = $routeDeliveryDate . 'T11:00';
+[$routeEditStatus, $routeEditResponse] = $dispatch(
+    'PATCH',
+    '/api/admin/orders/' . $routeWindowOrderId . '/delivery-window',
+    $routeWindowBody,
+    'valid-test-token'
+);
+$assert(
+    $routeEditStatus === 200
+        && ($routeEditResponse['data']['gio_giao_du_kien_tu'] ?? null) === $routeDeliveryDate . ' 10:00:00',
+    'Delivery window edit endpoint must update a confirmed order'
+);
+$pdo->prepare(
+    'UPDATE don_hang
+     SET dia_chi_chi_tiet = ?, tinh_snapshot = ?, quan_huyen_snapshot = ?, phuong_xa_snapshot = ?
+     WHERE id = ?'
+)->execute(['12 Lê Lợi', 'Quảng Bình', 'TP. Đồng Hới', 'Phường Đức Ninh', $fefoOrderId]);
 [$listStatus, $listResponse] = $dispatch('GET', '/api/admin/orders');
 $assert($listStatus === 200 && isset($listResponse['data']['orders']), 'Admin order list route must return 200');
 [$detailStatus, $detailResponse] = $dispatch('GET', '/api/admin/orders/' . $fefoOrderId);
 $assert($detailStatus === 200 && isset($detailResponse['data']['order']['lo_hang_da_tru']), 'Admin order detail route must return 200');
+$deliveryOrder = $detailResponse['data']['order'];
+$assert(
+    $deliveryOrder['hinh_thuc_nhan'] === 'GIAO_HANG'
+        && $deliveryOrder['gio_hen_lay'] === null
+        && $deliveryOrder['dia_chi_nhan'] === [
+            'loai' => 'GIAO_HANG',
+            'chi_tiet' => '12 Lê Lợi',
+            'tinh' => 'Quảng Bình',
+            'quan_huyen' => 'TP. Đồng Hới',
+            'phuong_xa' => 'Phường Đức Ninh',
+        ],
+    'Delivery detail must return null pickup time and keep street detail separate from area snapshots'
+);
+[$collectDetailStatus, $collectDetailResponse] = $dispatch('GET', '/api/admin/orders/' . $collectOrderId);
+$collectOrder = $collectDetailResponse['data']['order'] ?? [];
+$assert(
+    $collectDetailStatus === 200
+        && $collectOrder['hinh_thuc_nhan'] === 'CLICK_COLLECT'
+        && $collectOrder['gio_hen_lay'] === $futureAppointment,
+    'Click & Collect detail must preserve receiving type and pickup appointment'
+);
 [$summaryStatus] = $dispatch('GET', '/api/admin/orders/summary');
 $assert($summaryStatus === 200, 'Admin order summary route must return 200');
 
 echo 'Admin order tests passed: shortage rollback=409; FEFO split/expired-batch skip=200; double-confirm=409; '
     . 'complete=200; cancel confirmed restores exact lots=200; cancel pending=200; missing reason=422; '
     . 'invalid transitions=409; missing order=404; auto-cancel dry-run/execute=1/1; '
-    . 'auth/customer/CSRF=401/403/403; list/detail/summary=200/200/200' . PHP_EOL;
+    . 'auth/customer/CSRF=401/403/403; list/detail/summary=200/200/200; '
+    . 'delivery-address/appointment and click-collect appointment verified' . PHP_EOL;

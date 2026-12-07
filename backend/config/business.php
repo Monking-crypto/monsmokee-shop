@@ -48,11 +48,17 @@ return [
     'max_per_window' => 5,
     'rate_window_seconds' => 600,
   ],
+  'delivery_window' => [
+    'days_ahead' => 1,
+    'max_duration_hours' => 3,
+    'start_past_tolerance_seconds' => 120,
+  ],
   'order_notifications' => [
     'customer_cancelled' => true,
     'store_cancelled' => true,
     'automatic_cancelled' => true,
     'confirmed' => true,
+    'delivery_window_updated' => true,
     'completed' => false,
   ],
   'reviews' => [

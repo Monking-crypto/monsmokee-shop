@@ -38,6 +38,7 @@ final class CheckoutService
 
         return [
             'items' => $pricing['items'],
+            'kieu_gio_giao' => $fulfillment['kieu_gio_giao'],
             'summary' => [
                 'tam_tinh' => $pricing['tam_tinh'],
                 'so_tien_duoc_giam' => $pricing['so_tien_duoc_giam'],
@@ -163,11 +164,11 @@ final class CheckoutService
                     ma_don, user_id, ten_nguoi_nhan, sdt_nguoi_nhan,
                     phuong_thuc_nhan, hinh_thuc_nhan, phuong_thuc_thanh_toan, trang_thai,
                     dia_chi_chi_tiet, tinh_snapshot, quan_huyen_snapshot, phuong_xa_snapshot,
-                    khu_vuc_id, khoang_cach_km, gio_hen_lay,
+                    khu_vuc_id, khoang_cach_km, gio_hen_lay, kieu_gio_giao,
                     tong_tien_hang, so_tien_duoc_giam, khuyen_mai_id,
                     phi_ship_tam_tinh, phi_van_chuyen, phi_ship_da_chot,
                     tong_thanh_toan, da_tru_kho, ghi_chu
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?)'
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?)'
             );
             $insert->execute([
                 $orderCode,
@@ -185,6 +186,7 @@ final class CheckoutService
                 $orderInput['hinh_thuc_nhan'] === 'GIAO_HANG' ? $orderInput['khu_vuc_id'] : null,
                 $shipping['khoang_cach_km'],
                 $orderInput['lich_hen'],
+                $orderInput['kieu_gio_giao'],
                 $pricing['tong_tien_hang'],
                 $pricing['so_tien_duoc_giam'],
                 $pricing['khuyen_mai_id'],
@@ -268,7 +270,23 @@ final class CheckoutService
                 ]);
             }
         }
-        return ['hinh_thuc_nhan' => $method, 'khu_vuc_id' => $areaId];
+        $deliveryType = null;
+        if ($method === 'GIAO_HANG') {
+            $deliveryType = $input['kieu_gio_giao'] ?? 'CANG_SOM';
+            if (
+                !is_string($deliveryType)
+                || !in_array($deliveryType, ['CANG_SOM', 'TRONG_NGAY_HOAC_NGAY_MAI'], true)
+            ) {
+                throw new CheckoutException(422, 'Kiểu giờ giao hàng không hợp lệ', [
+                    'kieu_gio_giao' => 'Chọn CANG_SOM hoặc TRONG_NGAY_HOAC_NGAY_MAI',
+                ]);
+            }
+        }
+        return [
+            'hinh_thuc_nhan' => $method,
+            'khu_vuc_id' => $areaId,
+            'kieu_gio_giao' => $deliveryType,
+        ];
     }
 
     private function orderInput(array $input, DateTimeImmutable $now): array
@@ -687,7 +705,12 @@ final class CheckoutService
     private function loadOrder(int $orderId, int $userId): ?array
     {
         $query = $this->pdo->prepare(
-            'SELECT id, ma_don, hinh_thuc_nhan, phuong_thuc_thanh_toan, trang_thai,
+            'SELECT id, ma_don, hinh_thuc_nhan,
+                    CASE WHEN hinh_thuc_nhan = \'GIAO_HANG\'
+                         THEN COALESCE(kieu_gio_giao, \'CANG_SOM\')
+                         ELSE NULL END AS kieu_gio_giao,
+                    gio_giao_du_kien_tu, gio_giao_du_kien_den, ghi_chu_giao,
+                    phuong_thuc_thanh_toan, trang_thai,
                     ten_nguoi_nhan, sdt_nguoi_nhan, dia_chi_chi_tiet,
                     tinh_snapshot, quan_huyen_snapshot, phuong_xa_snapshot,
                     khu_vuc_id, khoang_cach_km, gio_hen_lay,
@@ -727,6 +750,10 @@ final class CheckoutService
             'id' => (int) $order['id'],
             'ma_don' => $order['ma_don'],
             'hinh_thuc_nhan' => $order['hinh_thuc_nhan'],
+            'kieu_gio_giao' => $order['kieu_gio_giao'],
+            'gio_giao_du_kien_tu' => $order['gio_giao_du_kien_tu'],
+            'gio_giao_du_kien_den' => $order['gio_giao_du_kien_den'],
+            'ghi_chu_giao' => $order['ghi_chu_giao'],
             'phuong_thuc_thanh_toan' => $order['phuong_thuc_thanh_toan'],
             'trang_thai' => $order['trang_thai'],
             'ten_nguoi_nhan' => $order['ten_nguoi_nhan'],

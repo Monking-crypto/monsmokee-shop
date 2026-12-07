@@ -56,6 +56,8 @@ $pdo->exec(
         trang_thai TEXT NOT NULL, dia_chi_chi_tiet TEXT NULL, tinh_snapshot TEXT NULL,
         quan_huyen_snapshot TEXT NULL, phuong_xa_snapshot TEXT NULL,
         khu_vuc_id INTEGER NULL, khoang_cach_km REAL NULL, gio_hen_lay TEXT NULL,
+        kieu_gio_giao TEXT NULL, gio_giao_du_kien_tu TEXT NULL,
+        gio_giao_du_kien_den TEXT NULL, ghi_chu_giao TEXT NULL,
         ghi_chu TEXT NULL, tong_tien_hang INTEGER NOT NULL, so_tien_duoc_giam INTEGER NOT NULL,
         phi_van_chuyen INTEGER NOT NULL, tong_thanh_toan INTEGER NOT NULL,
         da_tru_kho INTEGER NOT NULL DEFAULT 0, ngay_tao TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -227,6 +229,12 @@ $_SESSION = ['user_id' => 1, 'user_role' => 'Customer'];
 $orders = $listResponse['data']['orders'] ?? [];
 $assert($listStatus === 200 && count($orders) === 6, 'Customer order list must contain only that customer\'s six orders');
 $assert(!in_array(3, array_column($orders, 'id'), true), 'Customer order list must not include another customer\'s order');
+$assert(
+    ($orders[0]['kieu_gio_giao'] ?? null) === 'CANG_SOM'
+        && array_key_exists('gio_giao_du_kien_tu', $orders[0])
+        && $orders[0]['gio_giao_du_kien_tu'] === null,
+    'Legacy orders with a null delivery preference must read as CANG_SOM and have no confirmed window'
+);
 $storeCancelledFromList = array_values(array_filter(
     $orders,
     static fn(array $order): bool => (int) $order['id'] === 13

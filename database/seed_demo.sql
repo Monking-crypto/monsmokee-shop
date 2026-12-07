@@ -111,7 +111,7 @@ WHERE d.phieu_nhap_id = @seed_demo_receipt_id
 INSERT INTO lich_su_kho
     (san_pham_id, loai_giao_dich, so_luong_thay_doi, ton_sau_giao_dich,
      tham_chieu_loai, tham_chieu_id, ghi_chu)
-SELECT d.san_pham_id, 'NHAP_KHO', d.so_luong_nhap, d.so_luong_nhap,
+SELECT d.san_pham_id, 'TON_DAU_KY', d.so_luong_nhap, d.so_luong_nhap,
        'PHIEU_NHAP', d.phieu_nhap_id, 'Tồn đầu kỳ dữ liệu demo'
 FROM chi_tiet_phieu_nhap d
 WHERE d.phieu_nhap_id = @seed_demo_receipt_id
@@ -119,7 +119,7 @@ WHERE d.phieu_nhap_id = @seed_demo_receipt_id
       SELECT 1
       FROM lich_su_kho h
       WHERE h.san_pham_id = d.san_pham_id
-        AND h.loai_giao_dich = 'NHAP_KHO'
+        AND h.loai_giao_dich IN ('NHAP_KHO', 'TON_DAU_KY')
         AND h.tham_chieu_loai = 'PHIEU_NHAP'
         AND h.tham_chieu_id = d.phieu_nhap_id
   );

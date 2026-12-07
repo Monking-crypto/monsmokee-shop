@@ -62,7 +62,9 @@ $pdo->exec(
          hinh_thuc_nhan TEXT NOT NULL, phuong_thuc_thanh_toan TEXT NOT NULL, trang_thai TEXT NOT NULL,
          dia_chi_chi_tiet TEXT NULL, tinh_snapshot TEXT NULL, quan_huyen_snapshot TEXT NULL,
          phuong_xa_snapshot TEXT NULL, khu_vuc_id INTEGER NULL, khoang_cach_km REAL NULL,
-         gio_hen_lay TEXT NULL, tong_tien_hang INTEGER NOT NULL, so_tien_duoc_giam INTEGER NOT NULL,
+         gio_hen_lay TEXT NULL, kieu_gio_giao TEXT NULL,
+         gio_giao_du_kien_tu TEXT NULL, gio_giao_du_kien_den TEXT NULL, ghi_chu_giao TEXT NULL,
+         tong_tien_hang INTEGER NOT NULL, so_tien_duoc_giam INTEGER NOT NULL,
          khuyen_mai_id INTEGER NULL, phi_ship_tam_tinh INTEGER NOT NULL, phi_van_chuyen INTEGER NOT NULL,
          phi_ship_da_chot INTEGER NOT NULL, tong_thanh_toan INTEGER NOT NULL,
          da_tru_kho INTEGER NOT NULL, ghi_chu TEXT NULL, ngay_tao TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -138,6 +140,11 @@ $business = [
             ['open' => '13:00', 'close' => '21:30'],
         ],
     ],
+    'delivery_window' => [
+        'days_ahead' => 1,
+        'max_duration_hours' => 3,
+        'start_past_tolerance_seconds' => 120,
+    ],
 ];
 $timezone = new DateTimeZone('Asia/Ho_Chi_Minh');
 $promotion = new PromotionService($pdo, $business, $timezone);
@@ -174,6 +181,7 @@ $assert(
     && $preview['summary']['tong_thanh_toan'] === 75000,
     'Preview must calculate live price and shipping.'
 );
+$assert($preview['kieu_gio_giao'] === 'CANG_SOM', 'Delivery preference must default to CANG_SOM.');
 $codes['preview'] = 200;
 $nearArea = $service->preview(1, ['hinh_thuc_nhan' => 'GIAO_HANG', 'khu_vuc_id' => 1], $now);
 $assert($nearArea['summary']['phi_ship_tam_tinh'] === 0, 'Exactly 2.5 km must be free shipping.');
@@ -194,6 +202,7 @@ $createInput['phi_ship'] = 0;
 $created = $service->createOrder(1, $createInput, 'checkout-key-1', $now);
 $assert($created['order']['summary']['tong_thanh_toan'] === 75000, 'Client prices must be ignored.');
 $assert($created['order']['items'][0]['gia_ban_hieu_luc'] === 30000, 'Order item price snapshot is incorrect.');
+$assert($created['order']['kieu_gio_giao'] === 'CANG_SOM', 'Created delivery order must persist the default preference.');
 $assert($created['order']['dia_chi']['chi_tiet'] === 'Địa chỉ kiểm thử', 'Delivery address snapshot is missing.');
 $assert($created['order']['trang_thai'] === 'CHO_XU_LY', 'Initial order state is incorrect.');
 $assert((int) $pdo->query('SELECT so_luong_ton FROM san_pham WHERE id = 1')->fetchColumn() === 50, 'Checkout must not deduct stock.');
@@ -245,6 +254,17 @@ $expectStatus(static fn() => $service->createOrder(1, $unsupported, null, $now),
 $invalidPhone = $baseOrder();
 $invalidPhone['so_dien_thoai'] = '123';
 $expectStatus(static fn() => $service->createOrder(1, $invalidPhone, null, $now), 422, 'Invalid phone');
+$invalidDeliveryPreference = $baseOrder();
+$invalidDeliveryPreference['kieu_gio_giao'] = 'GIO_TUY_CHON';
+$invalidPreferenceError = $expectStatus(
+    static fn() => $service->createOrder(1, $invalidDeliveryPreference, null, $now),
+    422,
+    'Invalid delivery preference'
+);
+$assert(
+    ($invalidPreferenceError?->errors['kieu_gio_giao'] ?? null) !== null,
+    'Invalid delivery preference must return a field-specific validation error'
+);
 
 $clickCollect = $baseOrder('CLICK_COLLECT');
 $clickCollect['lich_hen'] = '2026-03-06T10:30';
@@ -252,6 +272,7 @@ $clickCollect['dia_chi'] = null;
 $insertCart(1, 1, 2);
 $pickup = $service->createOrder(1, $clickCollect, null, $now);
 $assert($pickup['order']['hinh_thuc_nhan'] === 'CLICK_COLLECT', 'Click & Collect fulfillment was not stored.');
+$assert($pickup['order']['kieu_gio_giao'] === null, 'Click & Collect must not receive a delivery preference.');
 $codes['Click & Collect success'] = 201;
 $pdo->exec('DELETE FROM gio_hang');
 $insertCart(1, 1, 2);

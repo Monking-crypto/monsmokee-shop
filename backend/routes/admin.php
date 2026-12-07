@@ -302,6 +302,11 @@ $router->patch(
     [$requireVerifiedAdmin, $requireAdminCsrf]
 );
 $router->patch(
+    '/api/admin/orders/{id}/delivery-window',
+    [$orderAdminController, 'updateDeliveryWindow'],
+    [$requireVerifiedAdmin, $requireAdminCsrf]
+);
+$router->patch(
     '/api/admin/orders/{id}/complete',
     [$orderAdminController, 'complete'],
     [$requireVerifiedAdmin, $requireAdminCsrf]

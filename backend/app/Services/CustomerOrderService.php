@@ -62,7 +62,12 @@ final class CustomerOrderService
         $query = $this->pdo->prepare(
             'SELECT id, ma_don, hinh_thuc_nhan, phuong_thuc_thanh_toan, trang_thai,
                     tong_tien_hang, so_tien_duoc_giam, phi_van_chuyen,
-                    tong_thanh_toan, ngay_tao, gio_hen_lay, ly_do_huy, ngay_huy
+                    tong_thanh_toan, ngay_tao, gio_hen_lay,
+                    CASE WHEN hinh_thuc_nhan = \'GIAO_HANG\'
+                         THEN COALESCE(kieu_gio_giao, \'CANG_SOM\')
+                         ELSE NULL END AS kieu_gio_giao,
+                    gio_giao_du_kien_tu, gio_giao_du_kien_den, ghi_chu_giao,
+                    ly_do_huy, ngay_huy
              FROM don_hang' . $where . '
              ORDER BY ngay_tao DESC, id DESC
              LIMIT ' . $limit . ' OFFSET ' . $offset
@@ -101,6 +106,10 @@ final class CustomerOrderService
                     ten_nguoi_nhan, sdt_nguoi_nhan, dia_chi_chi_tiet,
                     tinh_snapshot, quan_huyen_snapshot, phuong_xa_snapshot,
                     khu_vuc_id, khoang_cach_km, gio_hen_lay, ghi_chu,
+                    CASE WHEN hinh_thuc_nhan = \'GIAO_HANG\'
+                         THEN COALESCE(kieu_gio_giao, \'CANG_SOM\')
+                         ELSE NULL END AS kieu_gio_giao,
+                    gio_giao_du_kien_tu, gio_giao_du_kien_den, ghi_chu_giao,
                     tong_tien_hang, so_tien_duoc_giam, phi_van_chuyen,
                     tong_thanh_toan, ngay_tao, ngay_xac_nhan, ngay_hoan_thanh,
                     ly_do_huy, ngay_huy
@@ -172,6 +181,10 @@ final class CustomerOrderService
                 'so_dien_thoai' => $order['sdt_nguoi_nhan'],
                 'dia_chi' => $address,
                 'lich_hen' => $order['gio_hen_lay'],
+                'kieu_gio_giao' => $order['kieu_gio_giao'],
+                'gio_giao_du_kien_tu' => $order['gio_giao_du_kien_tu'],
+                'gio_giao_du_kien_den' => $order['gio_giao_du_kien_den'],
+                'ghi_chu_giao' => $order['ghi_chu_giao'],
                 'ghi_chu' => $order['ghi_chu'],
                 'items' => $items,
                 'summary' => [
