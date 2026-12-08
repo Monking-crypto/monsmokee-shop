@@ -1,9 +1,9 @@
 // admin-layout.js - xác thực phiên rồi tải dữ liệu trang quản trị
 import './admin-shell.js';
 import { requireAdmin } from '../core/guard.js';
-import { api } from '../core/api.js';
 import { logout } from '../core/auth.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
+import { bindOrderAttentionUI, startOrderAttention } from '../core/order-attention.js';
 
 const shell = window.MSAdminShell;
 const page = shell?.page || document.body.dataset.page || 'overview';
@@ -21,6 +21,8 @@ if (adminUser) {
   if (typeof adminUser === 'object' && adminUser.ho_ten) {
     qs('#admin-role-name').textContent = adminUser.ho_ten;
   }
+  const attention = startOrderAttention({ page });
+  bindOrderAttentionUI(attention);
   window.addEventListener('ms:admin-session-expired', () => {
     const target = `admin/${location.pathname.split('/').pop()}${location.search}`;
     location.replace(`../dang-nhap.html?${new URLSearchParams({ redirect: target, auth_required: '1' })}`);
@@ -48,22 +50,10 @@ if (adminUser) {
     }
   }
 
-  async function updatePendingCount() {
-    try {
-      const pending = await api.get('/admin/orders?trang_thai=CHO_XU_LY&page=1&per_page=1');
-      const total = Number(pending.pagination?.total);
-      if (Number.isFinite(total) && total >= 0) {
-        shell?.setPendingCount(total);
-      }
-    } catch (error) {
-      if (error?.status === 0) toast('Không tải được số đơn chờ xử lý.', 'error');
-    }
-  }
-
   const pageTask = loadPage().catch((error) => {
     content.innerHTML = `<div class="ms-state"><strong>Không tải được trang quản trị</strong>${escapeHtml(error?.message || 'Vui lòng thử lại.')}</div>`;
     toast(error?.message || 'Không tải được trang quản trị.', 'error');
   });
-  await Promise.all([pageTask, updatePendingCount()]);
+  await pageTask;
   content.setAttribute('aria-busy', 'false');
 }

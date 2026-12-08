@@ -55,6 +55,8 @@
   const cachedCountValue = read(sessionStorage, keys.pendingCount);
   const cachedCount = cachedCountValue === null ? null : Number(cachedCountValue);
   const hasCachedCount = Number.isFinite(cachedCount) && cachedCount >= 0;
+  const initialPendingCount = hasCachedCount ? Math.floor(cachedCount) : 0;
+  const initialPendingLabel = initialPendingCount > 99 ? '99+' : String(initialPendingCount);
 
   document.documentElement.dataset.adminCollapsed = String(collapsed);
   document.documentElement.dataset.adminStockOpen = String(stockOpen);
@@ -66,10 +68,13 @@
         <ul class="admin-subnav" id="admin-stock-nav" ${stockOpen ? '' : 'hidden'}>${STOCK_NAV.map(([childKey, childLabel, childHref]) =>
           `<li><a class="${active === childKey ? 'is-active' : ''}" href="${childHref}">${childLabel}</a></li>`).join('')}</ul></li>`;
     }
+    const ordersHref = key === 'orders' && initialPendingCount > 0
+      ? 'don-hang.html?trang_thai=CHO_XU_LY'
+      : href;
     const badge = key === 'orders'
-      ? `<span id="admin-pending-count" class="admin-nav-badge" aria-label="Đơn hàng chờ xử lý"${!hasCachedCount || cachedCount === 0 ? ' hidden' : ''}>${hasCachedCount ? (cachedCount > 99 ? '99+' : cachedCount) : ''}</span>`
+      ? `<span id="admin-pending-count" class="admin-nav-badge" aria-label="${initialPendingCount} đơn chờ xử lý" title="${initialPendingCount} đơn chờ xử lý"${!hasCachedCount || initialPendingCount === 0 ? ' hidden' : ''}>${hasCachedCount ? initialPendingLabel : ''}</span>`
       : '';
-    return `<li><a class="${active === key ? 'is-active' : ''}" href="${href}"><i class="bi bi-${icon}" aria-hidden="true"></i><span>${label}</span>${badge}</a></li>`;
+    return `<li><a class="${active === key ? 'is-active' : ''}" href="${ordersHref}"><i class="bi bi-${icon}" aria-hidden="true"></i><span>${label}</span>${badge}</a></li>`;
   }).join('');
 
   const shell = `<div class="admin-shell${collapsed ? ' is-collapsed' : ''}">
@@ -86,6 +91,26 @@
           <i class="bi bi-search" aria-hidden="true"></i>
           <input type="search" aria-label="Tìm nhanh sản phẩm" placeholder="Tìm nhanh sản phẩm">
         </form>
+        <div class="admin-order-notifications">
+          <button id="admin-order-bell" class="admin-order-bell" type="button" aria-label="${hasCachedCount ? `Thông báo, ${initialPendingCount} đơn chờ xử lý` : 'Thông báo đơn hàng'}" aria-haspopup="dialog" aria-expanded="false" aria-controls="admin-order-notifications">
+            <i class="bi bi-bell" aria-hidden="true"></i>
+            <span class="admin-order-bell__badge" data-order-attention-count${!hasCachedCount || initialPendingCount === 0 ? ' hidden' : ''}>${hasCachedCount ? initialPendingLabel : ''}</span>
+            <span class="admin-order-bell__error" data-order-attention-error aria-hidden="true" hidden></span>
+          </button>
+          <button id="admin-order-notifications-backdrop" class="admin-order-notifications__backdrop" type="button" aria-label="Đóng thông báo đơn hàng" hidden></button>
+          <section id="admin-order-notifications" class="admin-order-notifications__panel" role="dialog" aria-labelledby="admin-order-notifications-title" hidden>
+            <header class="admin-order-notifications__header">
+              <div><h2 id="admin-order-notifications-title">${hasCachedCount ? `Đơn cần xử lý (${initialPendingCount})` : 'Đơn cần xử lý'}</h2><p id="admin-order-notifications-updated">Đang kết nối máy chủ</p></div>
+              <button id="admin-order-notifications-refresh" class="admin-icon-btn" type="button" aria-label="Làm mới danh sách đơn"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+              <button id="admin-order-notifications-close" class="admin-icon-btn" type="button" aria-label="Đóng thông báo"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+            </header>
+            <div id="admin-order-notifications-list" class="admin-order-notifications__list"></div>
+            <label class="admin-order-notifications__sound"><input id="admin-order-sound" type="checkbox"> Âm báo đơn mới</label>
+            <footer id="admin-order-notifications-footer" class="admin-order-notifications__footer">
+              <a href="don-hang.html?trang_thai=CHO_XU_LY">Xem tất cả đơn chờ xử lý</a>
+            </footer>
+          </section>
+        </div>
         <span class="admin-role" id="admin-role-name">Quản trị tối cao</span>
         <button id="admin-logout" class="admin-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Đăng xuất</button>
       </header>
@@ -95,7 +120,7 @@
         </div>
       </main>
     </div>
-  </div>`;
+  </div><div id="admin-order-announcements" class="admin-order-announcements" role="status" aria-live="polite" aria-atomic="true"></div>`;
   if (document.currentScript) document.currentScript.insertAdjacentHTML('beforebegin', shell);
   else document.body.insertAdjacentHTML('afterbegin', shell);
   const shellElement = document.querySelector('.admin-shell');
@@ -104,6 +129,7 @@
   const scrim = document.querySelector('#admin-scrim');
   const stockToggle = document.querySelector('.admin-nav-group__toggle');
   const stockNav = document.querySelector('#admin-stock-nav');
+  let pendingCount = initialPendingCount;
   sidebar.getBoundingClientRect();
   sidebar.scrollTop = scrollTop;
   menuButton.setAttribute('aria-expanded', String(window.matchMedia('(min-width: 901px)').matches && !collapsed));
@@ -191,10 +217,24 @@
       const count = Number(value);
       if (!Number.isFinite(count) || count < 0) return;
       const normalized = Math.floor(count);
+      const increased = normalized > pendingCount;
+      pendingCount = normalized;
       write(sessionStorage, keys.pendingCount, String(normalized));
       const badge = document.querySelector('#admin-pending-count');
       badge.textContent = normalized > 99 ? '99+' : String(normalized);
       badge.hidden = normalized === 0;
+      badge.setAttribute('aria-label', `${normalized} đơn chờ xử lý`);
+      badge.title = `${normalized} đơn chờ xử lý`;
+      const ordersLink = document.querySelector('.admin-sidebar nav a[href^="don-hang.html"]');
+      if (ordersLink) {
+        ordersLink.href = normalized > 0
+          ? 'don-hang.html?trang_thai=CHO_XU_LY'
+          : 'don-hang.html';
+      }
+      if (increased) {
+        badge.classList.remove('has-new-count');
+        requestAnimationFrame(() => badge.classList.add('has-new-count'));
+      }
     },
   };
 })();

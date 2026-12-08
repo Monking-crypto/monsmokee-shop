@@ -2,10 +2,17 @@
 import { api } from '../core/api.js';
 import { escapeHtml, qs } from '../core/ui.js';
 import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
-import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS } from '../core/constants.js';
+import { labelOf, ORDER_RECEIVE_LABELS, ORDER_STATUS_META } from '../core/constants.js';
 import { getAdminStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
+const attention = window.MSOrderAttention;
+let unsubscribeAttention = null;
+
+function statusBadge(value) {
+  const status = ORDER_STATUS_META[value];
+  return `<span class="admin-status admin-status--${escapeHtml(status?.className || 'unknown')}"><i class="bi ${escapeHtml(status?.icon || 'bi-question-circle')}" aria-hidden="true"></i>${escapeHtml(status?.label || 'Không rõ')}</span>`;
+}
 
 function renderSkeleton() {
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Tổng quan</div>
@@ -16,10 +23,11 @@ function renderSkeleton() {
 
 function render(data) {
   const kpi = data.kpi || {};
+  const pendingCount = attention?.getState().pendingCount;
   const metrics = [
     ['Doanh thu hôm nay', formatVnd(kpi.doanh_thu_hom_nay), 'bi-currency-exchange'],
     ['Doanh thu tháng', formatVnd(kpi.doanh_thu_thang), 'bi-calendar-month'],
-    ['Đơn chờ xử lý', Number(kpi.don_cho_xu_ly) || 0, 'bi-receipt'],
+    ['Đơn chờ xử lý', pendingCount === null || pendingCount === undefined ? '—' : pendingCount, 'bi-receipt', 'don-hang.html?trang_thai=CHO_XU_LY', true],
     ['Đơn chờ lấy hàng', Number(kpi.don_cho_lay_hang) || 0, 'bi-shop'],
     ['Sản phẩm sắp hết', Number(kpi.san_pham_sap_het) || 0, 'bi-exclamation-triangle'],
     ['Sản phẩm cận hạn', Number(kpi.san_pham_can_han) || 0, 'bi-hourglass-split'],
@@ -32,9 +40,12 @@ function render(data) {
   const expiring = Array.isArray(data.canh_bao_kho?.can_han) ? data.canh_bao_kho.can_han : [];
   const promo = data.khuyen_mai || {};
   root.innerHTML = `<div class="admin-breadcrumb">Quản trị <span>/</span> Tổng quan</div>
-    <section class="admin-kpis">${metrics.map(([label, value, icon]) => `<article class="admin-kpi">
-      <span class="admin-kpi__icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div><span>${label}</span><strong>${value}</strong></div>
-    </article>`).join('')}</section>
+    <section class="admin-kpis">${metrics.map(([label, value, icon, href, pending]) => {
+      const card = `<span class="admin-kpi__icon"><i class="bi ${icon}" aria-hidden="true"></i></span><div><span>${label}</span><strong${pending ? ' data-dashboard-pending-count' : ''}>${value}</strong></div>`;
+      return href
+        ? `<a class="admin-kpi admin-kpi--link" href="${href}">${card}</a>`
+        : `<article class="admin-kpi">${card}</article>`;
+    }).join('')}</section>
     <div class="admin-dashboard-grid">
       <section class="admin-panel admin-chart-panel"><h2>Doanh thu 7 ngày</h2>
         ${data.doanh_thu_7_ngay?.length ? '<canvas id="revenue-chart" aria-label="Biểu đồ doanh thu 7 ngày"></canvas>' : '<div class="admin-empty">Chưa có dữ liệu doanh thu.</div>'}</section>
@@ -44,7 +55,7 @@ function render(data) {
         ${orders.length ? `<div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Hình thức</th><th>Tổng</th><th>Trạng thái</th><th>Ngày tạo</th></tr></thead><tbody>
           ${orders.map((order) => `<tr><td><a href="chi-tiet-don-hang.html?id=${encodeURIComponent(order.id)}">${escapeHtml(order.ma_don_hang)}</a></td>
             <td>${escapeHtml(order.khach_hang?.ho_ten || '')}</td><td>${escapeHtml(labelOf(ORDER_RECEIVE_LABELS, order.hinh_thuc_nhan))}</td>
-            <td>${formatVnd(order.tong)}</td><td><span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></td><td>${formatDateTime(order.created_at)}</td></tr>`).join('')}
+            <td>${formatVnd(order.tong)}</td><td>${statusBadge(order.trang_thai)}</td><td>${formatDateTime(order.created_at)}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="admin-empty">Chưa có đơn hàng.</div>'}</section>
       <section class="admin-panel"><h2>Cảnh báo kho</h2>
         <h3>Sắp hết hàng</h3>${low.length ? `<ul class="admin-alert-list">${low.map((product) => `<li><span>${escapeHtml(product.ten_san_pham)}</span><strong>Còn ${getAdminStock(product).available ?? '—'}</strong></li>`).join('')}</ul>` : '<p class="admin-empty">Không có sản phẩm sắp hết.</p>'}
@@ -93,3 +104,10 @@ async function load() {
 }
 
 await load();
+if (attention) {
+  unsubscribeAttention = attention.subscribe((state) => {
+    const counter = root.querySelector('[data-dashboard-pending-count]');
+    if (counter) counter.textContent = state.pendingCount === null ? '—' : String(state.pendingCount);
+  });
+  window.addEventListener('pagehide', () => unsubscribeAttention?.(), { once: true });
+}

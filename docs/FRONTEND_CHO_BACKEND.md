@@ -66,3 +66,17 @@ Một `401` trên `GET /auth/me` khi mở website chưa đăng nhập là kết 
 ### Kiểm thử Siêu sale cục bộ
 
 Chỉ trên `localhost` hoặc `127.0.0.1`, đặt `localStorage.ms_dev_friday` thành một ngày Thứ 6 hợp lệ dạng `YYYY-MM-DD`; frontend sẽ thêm `now` vào GET sản phẩm/khuyến mãi để kiểm thử. Xóa giá trị sau khi thử. Backend chỉ chấp nhận tham số `now` trong môi trường development.
+
+## Thông báo đơn cần xử lý trong Admin
+
+- Frontend dùng `GET /admin/orders?trang_thai=CHO_XU_LY&page=1&per_page=5` làm nguồn số đơn chung cho badge sidebar, chuông, thẻ KPI dashboard và tab Chờ xử lý, đồng thời phát hiện đơn mới; tải lại ngay khi mở Admin, mỗi 30 giây khi tab hiển thị, khi quay lại tab và sau thao tác trạng thái/hủy thành công. Nếu request lỗi, tăng thời gian chờ tối đa 5 phút; `401` dừng polling.
+- `GET /admin/orders/summary` cung cấp số lượng theo trạng thái cho các tab danh sách. API danh sách hiện chỉ hỗ trợ phân trang và bộ lọc trạng thái/hình thức/ngày/từ khóa; không có tham số sắp xếp. Backend đang sắp xếp `ngay_tao DESC, id DESC`, vì vậy 5 đơn trong chuông là 5 đơn mới nhất, không thể bảo đảm là 5 đơn chờ lâu nhất toàn hệ thống. Banner chỉ mô tả đơn chờ lâu nhất trong nhóm vừa tải.
+- Để đáp ứng thứ tự ưu tiên toàn hệ thống mà không tải cả danh sách, backend cần bổ sung một trong hai khả năng: `sort=oldest` cho `GET /admin/orders`, hoặc trả tối đa 5 đơn chờ lâu nhất cùng số lượng trong `GET /admin/orders/summary`. Frontend hiện không tự sắp xếp trang dữ liệu mới nhất để tránh đưa ra kết luận sai.
+- Không có phiên Admin thử nghiệm trong bước này; chưa xác minh trực tiếp API với phiên đăng nhập thật. Kiểm thử tự động dùng dữ liệu giả, không gửi request ghi dữ liệu.
+
+## Thông báo đơn cần xử lý trong Admin
+
+- Frontend dùng `GET /admin/orders?trang_thai=CHO_XU_LY&page=1&per_page=5` để đồng bộ số đơn chờ, danh sách chuông và phát hiện đơn mới; tải lại ngay khi mở Admin, mỗi 30 giây khi tab hiển thị, khi quay lại tab và sau thao tác trạng thái/hủy thành công. Nếu request lỗi, tăng thời gian chờ tối đa 5 phút; `401` dừng polling.
+- `GET /admin/orders/summary` cung cấp số lượng theo trạng thái cho các tab danh sách. API danh sách hiện chỉ hỗ trợ phân trang và bộ lọc trạng thái/hình thức/ngày/từ khóa; không có tham số sắp xếp. Backend đang sắp xếp `ngay_tao DESC, id DESC`, vì vậy 5 đơn trong chuông là 5 đơn mới nhất, không thể bảo đảm là 5 đơn chờ lâu nhất toàn hệ thống. Banner chỉ mô tả đơn chờ lâu nhất trong nhóm vừa tải.
+- Để đáp ứng thứ tự ưu tiên toàn hệ thống mà không tải cả danh sách, backend cần bổ sung một trong hai khả năng: `sort=oldest` cho `GET /admin/orders`, hoặc trả tối đa 5 đơn chờ lâu nhất cùng số lượng trong `GET /admin/orders/summary`. Frontend hiện không tự sắp xếp trang dữ liệu mới nhất để tránh đưa ra kết luận sai.
+- Không có phiên Admin thử nghiệm trong bước này; chưa xác minh trực tiếp API với phiên đăng nhập thật. Kiểm thử tự động dùng dữ liệu giả, không gửi request ghi dữ liệu.

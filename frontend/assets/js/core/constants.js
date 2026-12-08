@@ -25,6 +25,14 @@ export const ORDER_STATUS_LABELS = Object.freeze({
   da_huy: 'Đã hủy',
 });
 
+export const ORDER_STATUS_META = Object.freeze({
+  CHO_XU_LY: Object.freeze({ label: 'Chờ xử lý', icon: 'bi-clock-history', className: 'cho_xu_ly' }),
+  DANG_GIAO: Object.freeze({ label: 'Đang giao', icon: 'bi-truck', className: 'dang_giao' }),
+  CHO_LAY_HANG: Object.freeze({ label: 'Chờ lấy hàng', icon: 'bi-bag-check', className: 'cho_lay_hang' }),
+  THANH_CONG: Object.freeze({ label: 'Thành công', icon: 'bi-check-circle', className: 'thanh_cong' }),
+  DA_HUY: Object.freeze({ label: 'Đã hủy', icon: 'bi-x-circle', className: 'da_huy' }),
+});
+
 export const ORDER_RECEIVE_LABELS = Object.freeze({
   COD: 'Giao hàng',
   CLICK_COLLECT: 'Nhận tại cửa hàng',

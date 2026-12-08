@@ -2,9 +2,10 @@
 import { api, ApiError } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
 import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
-import { labelOf, ORDER_STATUS_LABELS, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
+import { labelOf, ORDER_STATUS_LABELS, ORDER_STATUS_META, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 import { reasonDialog } from '../components/reason-dialog.js';
+import { runAfterOrderChange } from '../core/order-attention-logic.js';
 
 const root = qs('#admin-page-content');
 const id = new URLSearchParams(location.search).get('id');
@@ -74,9 +75,10 @@ function render() {
   const cancellable = !['THANH_CONG', 'DA_HUY'].includes(order.trang_thai);
   const isDelivery = order.hinh_thuc_nhan === 'GIAO_HANG';
   const canEditDeliveryWindow = isDelivery && order.trang_thai === 'DANG_GIAO';
+  const statusMeta = ORDER_STATUS_META[order.trang_thai];
   root.innerHTML = `<div class="admin-breadcrumb"><a href="don-hang.html">Đơn hàng</a> <span>/</span> ${escapeHtml(order.ma_don)}</div>
     <div class="admin-detail-toolbar"><div><h2 tabindex="-1">${escapeHtml(order.ma_don)}</h2>
-      <span class="admin-status admin-status--${escapeHtml(String(order.trang_thai || '').toLowerCase())}">${escapeHtml(labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></div>
+      <span class="admin-status admin-status--${escapeHtml(statusMeta?.className || 'unknown')}"><i class="bi ${escapeHtml(statusMeta?.icon || 'bi-question-circle')}" aria-hidden="true"></i>${escapeHtml(statusMeta?.label || labelOf(ORDER_STATUS_LABELS, order.trang_thai))}</span></div>
       <a class="admin-button" href="don-hang.html">Quay lại danh sách</a></div>
     <div class="admin-order-grid">
       <section class="admin-panel"><h3>Thông tin đơn hàng</h3>
@@ -139,6 +141,12 @@ function reportActionError(error) {
   toast(error instanceof Error ? error.message : 'Không thể cập nhật đơn hàng.', 'error');
 }
 
+function reportAttentionRefresh(outcome) {
+  if (!outcome.refreshError) return;
+  console.warn('Đơn đã cập nhật nhưng không làm mới được số liệu đơn chờ.', outcome.refreshError);
+  toast('Đơn đã cập nhật, nhưng thông báo đơn chờ chưa làm mới được.', 'warning');
+}
+
 async function updateStatus() {
   const action = nextAction();
   if (!action || busy) return;
@@ -157,7 +165,11 @@ async function updateStatus() {
   busy = true;
   render();
   try {
-    await api.patch(`/admin/orders/${encodeURIComponent(id)}/${action.endpoint}`, {});
+    const outcome = await runAfterOrderChange(
+      () => api.patch(`/admin/orders/${encodeURIComponent(id)}/${action.endpoint}`, {}),
+      () => window.MSOrderAttention?.refresh() ?? Promise.resolve(),
+    );
+    reportAttentionRefresh(outcome);
     toast(action.endpoint === 'confirm' ? 'Đã xác nhận đơn và xuất kho theo FEFO.' : 'Đã hoàn tất đơn hàng.');
   } catch (error) {
     reportActionError(error);
@@ -317,10 +329,14 @@ function openDeliveryWindowDialog(mode) {
         gio_giao_du_kien_den: to,
         ghi_chu_giao: noteInput.value.trim() || null,
       };
-      await api.patch(
-        `/admin/orders/${encodeURIComponent(id)}/${isUpdate ? 'delivery-window' : 'confirm'}`,
-        body,
+      const outcome = await runAfterOrderChange(
+        () => api.patch(
+          `/admin/orders/${encodeURIComponent(id)}/${isUpdate ? 'delivery-window' : 'confirm'}`,
+          body,
+        ),
+        () => window.MSOrderAttention?.refresh() ?? Promise.resolve(),
       );
+      reportAttentionRefresh(outcome);
       setSending(false);
       busy = false;
       close(true);
@@ -377,7 +393,11 @@ async function cancelOrder() {
         if (cancelButton) cancelButton.disabled = sending;
       },
       onConfirm: async (payload) => {
-        await api.patch(`/admin/orders/${encodeURIComponent(id)}/cancel`, payload);
+        const outcome = await runAfterOrderChange(
+          () => api.patch(`/admin/orders/${encodeURIComponent(id)}/cancel`, payload),
+          () => window.MSOrderAttention?.refresh() ?? Promise.resolve(),
+        );
+        reportAttentionRefresh(outcome);
         toast('Đã hủy đơn hàng.');
         await load();
         qs('.admin-detail-toolbar h2')?.focus();
