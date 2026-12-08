@@ -1,14 +1,16 @@
 // api.js - client REST: tự gắn CSRF, parse envelope, xử lý lỗi theo mã HTTP
 import { CONFIG } from './config.js';
 import { toast, notImplemented } from './ui.js';
+import { fromApiResponse, toApiRequest } from './adapters.js';
 
 export class ApiError extends Error {
-  constructor(status, message, errors = null, retryAfterSeconds = 0, isCsrf = false) {
+  constructor(status, message, errors = null, retryAfterSeconds = 0, isCsrf = false, data = null) {
     super(message);
     this.status = status;
     this.errors = errors;
     this.retryAfterSeconds = retryAfterSeconds;
     this.isCsrf = isCsrf;
+    this.data = data;
     this.code = typeof errors?.code === 'string' ? errors.code : null;
   }
 }
@@ -53,7 +55,8 @@ function recordServerTime(response) {
 function useMock(path) {
   if (isAuthPath(path)) return CONFIG.USE_AUTH_MOCK;
   const route = path.split('?')[0];
-  if (route === '/categories' || route === '/products' || /^\/products\/\d+$/.test(route)) {
+  if (route === '/categories' || route === '/products' || /^\/products\/\d+$/.test(route)
+    || /^\/products\/\d+\/suggestions$/.test(route)) {
     return !CONFIG.LIVE.catalog;
   }
   if (route === '/promotions/active') return !CONFIG.LIVE.promotions;
@@ -62,6 +65,10 @@ function useMock(path) {
   if (route === '/cart' || route === '/cart/items' || /^\/cart\/items\/\d+$/.test(route)) {
     return !CONFIG.LIVE.cart;
   }
+  if (route === '/checkout/preview') return !CONFIG.LIVE.checkout;
+  if (route === '/orders') return !CONFIG.LIVE.checkout || !CONFIG.LIVE.customerOrders;
+  if (/^\/orders\/\d+(?:\/cancel)?$/.test(route)) return !CONFIG.LIVE.customerOrders;
+  if (/^\/products\/\d+\/reviews(?:\/me)?$/.test(route)) return !CONFIG.LIVE.productReviews;
   if (route === '/admin/stock-receipts' || route.startsWith('/admin/stock-receipts/')
     || route === '/admin/batches' || route === '/admin/stock-history') {
     return !CONFIG.LIVE.adminInventory;
@@ -71,6 +78,14 @@ function useMock(path) {
   }
   if (route === '/admin/delivery-areas' || route.startsWith('/admin/delivery-areas/')) {
     return !CONFIG.LIVE.adminDeliveryAreas;
+  }
+  if (route === '/admin/orders' || route.startsWith('/admin/orders/')) {
+    return !CONFIG.LIVE.adminOrders;
+  }
+  if (route === '/admin/dashboard') return !CONFIG.LIVE.adminDashboard;
+  if (route.startsWith('/admin/statistics/')) return !CONFIG.LIVE.adminStatistics;
+  if (route === '/admin/customers' || route.startsWith('/admin/customers/')) {
+    return !CONFIG.LIVE.adminCustomers;
   }
   if (
     route === '/admin/me'
@@ -161,7 +176,7 @@ async function parseResponse(response) {
 async function fetchCsrf() {
   const response = await fetch(`${CONFIG.API_BASE}/csrf`, {
     headers: { Accept: 'application/json' },
-    credentials: 'same-origin',
+    credentials: 'include',
   });
   recordServerTime(response);
   const json = await parseResponse(response);
@@ -173,26 +188,30 @@ async function fetchCsrf() {
   return token;
 }
 
-async function fetchApi(method, path, body, csrfToken) {
-  const headers = { Accept: 'application/json' };
+async function fetchApi(method, path, body, csrfToken, extraHeaders = {}) {
+  const headers = { Accept: 'application/json', ...extraHeaders };
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   if (MUTATING_METHODS.has(method)) {
     headers['X-CSRF-Token'] = csrfToken;
     if (!isFormData) headers['Content-Type'] = 'application/json';
   }
-  const response = await fetch(CONFIG.API_BASE + path, {
+  const options = {
     method,
     headers,
-    credentials: 'same-origin',
+    credentials: 'include',
     body: MUTATING_METHODS.has(method)
       ? (isFormData ? body : JSON.stringify(body ?? {}))
       : undefined,
-  });
+  };
+  if (method === 'GET' && /^\/products\/\d+\/reviews$/.test(path.split('?')[0])) {
+    options.cache = 'no-store';
+  }
+  const response = await fetch(CONFIG.API_BASE + path, options);
   recordServerTime(response);
   return { response, json: await parseResponse(response) };
 }
 
-async function raw(method, path, body) {
+async function raw(method, path, body, extraHeaders) {
   path = developmentDate(path, method);
   if (useMock(path)) {
     const { handle } = await import('./mock.js');
@@ -201,29 +220,29 @@ async function raw(method, path, body) {
   }
 
   if (!MUTATING_METHODS.has(method)) {
-    const { response, json } = await fetchApi(method, path, body);
+    const { response, json } = await fetchApi(method, path, body, null, extraHeaders);
     return { status: response.status, json, response };
   }
 
   let token = await fetchCsrf();
-  let result = await fetchApi(method, path, body, token);
+  let result = await fetchApi(method, path, body, token, extraHeaders);
   if (result.response.status === 403 && isCsrfFailure(result.json)) {
     token = await fetchCsrf();
-    result = await fetchApi(method, path, body, token);
+    result = await fetchApi(method, path, body, token, extraHeaders);
   }
   return { status: result.response.status, json: result.json, response: result.response };
 }
 
 /** Trả về `data` khi thành công; ném ApiError khi thất bại. */
-export async function request(method, path, body) {
+export async function request(method, path, body, options = {}) {
   let out;
-  try { out = await raw(method, path, body); }
+  try { out = await raw(method, path, toApiRequest(path, body, method), options.headers); }
   catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'Không thể kết nối máy chủ. Vui lòng thử lại.');
   }
   const { status, json } = out;
-  if (status >= 200 && status < 300 && json?.success) return json.data;
+  if (status >= 200 && status < 300 && json?.success) return fromApiResponse(path, json.data, method);
   const errors = json?.errors ?? null;
   const csrfFailure = status === 403 && isCsrfFailure(json);
   if (status === 401 && errors?.code === 'SESSION_EXPIRED') {
@@ -239,11 +258,12 @@ export async function request(method, path, body) {
     errors,
     parseRetryAfter(out.response, errors),
     csrfFailure,
+    json?.data ?? null,
   );
 }
 export const api = {
   get: (p) => request('GET', p),
-  post: (p, b = {}) => request('POST', p, b),
+  post: (p, b = {}, options = {}) => request('POST', p, b, options),
   put: (p, b = {}) => request('PUT', p, b),
   patch: (p, b = {}) => request('PATCH', p, b),
   del: (p) => request('DELETE', p),

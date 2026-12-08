@@ -1,0 +1,35 @@
+.ms-date-field{position:relative;width:100%}
+.ms-date-field__control{position:relative;display:flex;align-items:center}
+.ms-date-field__input{width:100%;min-width:0;min-height:44px;padding-right:48px!important}
+.ms-date-field__toggle{position:absolute;right:0;top:0;display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:6px;background:transparent;color:var(--ms-muted);cursor:pointer}
+.ms-date-field__toggle:hover,.ms-date-field__toggle:focus-visible{color:var(--ms-green);background:var(--ms-surface-soft,#f3f8f4)}
+.ms-date-field__error,.ms-date-time-field__error{display:block;min-height:0;color:var(--ms-danger,#b42318);font-size:var(--fs-xs);line-height:1.4}
+.ms-date-field__error:not(:empty),.ms-date-time-field__error:not(:empty){margin-top:4px}
+.ms-date-calendar{position:absolute;z-index:30;top:calc(100% + 6px);left:0;width:min(320px,calc(100vw - 32px));padding:12px;background:#fff;border:1px solid var(--ms-border);border-radius:var(--ms-radius);box-shadow:0 12px 32px rgba(20,35,25,.18)}
+.ms-date-calendar[hidden]{display:none}
+.ms-date-calendar__heading,.ms-date-calendar__actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ms-date-calendar__heading{margin-bottom:8px}
+.ms-date-calendar__heading strong{font-size:var(--fs-sm)}
+.ms-date-calendar__heading button,.ms-date-calendar__actions button{min-width:44px;min-height:44px;border:0;border-radius:6px;background:transparent;color:var(--ms-green);font:inherit;cursor:pointer}
+.ms-date-calendar__heading button{font-size:24px}
+.ms-date-calendar__week,.ms-date-calendar__days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.ms-date-calendar__week{color:var(--ms-muted);font-size:var(--fs-xs)}
+.ms-date-calendar__week span{display:grid;place-items:center;min-height:32px}
+.ms-date-calendar__days{gap:2px}
+.ms-date-calendar__day,.ms-date-calendar__empty{display:grid;place-items:center;min-width:0;min-height:42px}
+.ms-date-calendar__day{border:1px solid transparent;border-radius:50%;background:transparent;color:var(--ms-text);font:inherit;cursor:pointer}
+.ms-date-calendar__day:hover:not(:disabled),.ms-date-calendar__day:focus-visible{border-color:var(--ms-green);outline:0}
+.ms-date-calendar__day.is-today{box-shadow:inset 0 0 0 1px var(--ms-green);font-weight:700}
+.ms-date-calendar__day.is-selected{background:var(--ms-green);color:#fff}
+.ms-date-calendar__day:disabled,.ms-date-calendar__day.is-disabled{color:#a7aaa8;opacity:.42;cursor:not-allowed}
+.ms-date-calendar__actions{margin-top:8px;border-top:1px solid var(--ms-border);padding-top:6px}
+.ms-date-time-field{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%}
+.ms-date-time-field__time{display:flex;align-items:end;gap:8px;margin:0;padding:0;border:0}
+.ms-date-time-field__time legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.ms-date-time-field__time label{display:grid;gap:4px;color:var(--ms-muted);font-size:var(--fs-xs)}
+.ms-date-time-field__time select{min-width:92px;min-height:44px;padding:8px 10px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-sm,8px);background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-sm)}
+.ms-date-time-field__time>span{padding-bottom:12px;color:var(--ms-text);font-weight:700}
+@media(max-width:600px){
+  .ms-date-calendar{left:auto;right:0}
+  .ms-date-calendar__day,.ms-date-calendar__empty{min-height:44px}
+}

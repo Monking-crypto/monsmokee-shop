@@ -1,8 +1,9 @@
 import { api, ApiError, serverNow } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatPromotionDate, formatVnd, normalizeKeyword } from '../core/format.js';
-import { displayDateFromIso, formatDateInput, isoDateFromDisplay } from '../core/date-input.js';
+import { formatVnd, fromApiDate, normalizeKeyword, toApiDate } from '../core/format.js';
+import { mountDateField } from '../components/date-field.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { getAdminStock } from '../core/admin-stock.js';
 
 const root = qs('#admin-page-content');
 let products = [];
@@ -11,12 +12,9 @@ let selectedIds = [];
 let saving = false;
 
 function localDate(offsetDays = 0) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(serverNow()).filter((part) => part.type !== 'literal')
-    .map((part) => [part.type, part.value]));
-  const date = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + offsetDays));
-  return date.toISOString().slice(0, 10);
+  const [year, month, day] = toApiDate(serverNow()).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + offsetDays));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }
 
 function nextFriday() {
@@ -35,8 +33,7 @@ function productPrice(product) {
 }
 
 function promotionInputDate(value, fallback) {
-  const formatted = formatPromotionDate(value);
-  return formatted ? formatted.split(' ')[0] : displayDateFromIso(fallback);
+  return fromApiDate(value) || fromApiDate(fallback);
 }
 
 function payloadFromForm(startDate, endDate) {
@@ -76,22 +73,26 @@ function render() {
       <a href="../sieu-sale-thu-6.html" target="_blank" rel="noopener">Xem trang khách</a>
       <span class="admin-status">${promotion ? `Đã chọn ${Number(promotion.so_san_pham_da_chon) || 0}/${Number(promotion.so_san_pham) || 10}` : 'Chưa tạo chương trình'}</span></div>
       <label class="admin-switch"><input id="promotion-enabled" type="checkbox" ${Number(current.trang_thai) === 1 ? 'checked' : ''}><span>Chương trình đang bật</span></label></div>
-      <form id="promotion-form" class="admin-form-grid">
+      <form id="promotion-form" class="admin-form-grid" novalidate>
         <label class="admin-field">Mã khuyến mãi<input name="ma_khuyen_mai" maxlength="30" value="${escapeHtml(current.ma_khuyen_mai || '')}" required></label>
         <label class="admin-field">Tên chương trình<input name="ten_chuong_trinh" maxlength="150" value="${escapeHtml(current.ten_chuong_trinh || '')}" required></label>
-        <label class="admin-field">Ngày bắt đầu<div class="admin-date-input"><input name="ngay_bat_dau" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" maxlength="10" value="${escapeHtml(startDisplay)}" required><span class="admin-date-input__icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span><input class="admin-date-input__picker" type="date" data-date-picker="ngay_bat_dau" aria-label="Chọn ngày bắt đầu" tabindex="-1"></div><small data-error="ngay_bat_dau"></small></label>
-        <label class="admin-field">Ngày kết thúc<div class="admin-date-input"><input name="ngay_ket_thuc" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/yyyy" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" maxlength="10" value="${escapeHtml(endDisplay)}" required><span class="admin-date-input__icon" aria-hidden="true"><i class="bi bi-calendar3"></i></span><input class="admin-date-input__picker" type="date" data-date-picker="ngay_ket_thuc" aria-label="Chọn ngày kết thúc" tabindex="-1"></div><small data-error="ngay_ket_thuc"></small></label>
+        <label class="admin-field">Ngày bắt đầu<div id="promotion-date-ngay_bat_dau"></div><small data-error="ngay_bat_dau"></small></label>
+        <label class="admin-field">Ngày kết thúc<div id="promotion-date-ngay_ket_thuc"></div><small data-error="ngay_ket_thuc"></small></label>
         <div class="admin-promo-actions admin-field--wide"><button id="promotion-random" class="admin-button" type="button">Chọn ngẫu nhiên 10</button>
           <button id="promotion-save" class="ms-btn ms-btn--green" type="submit">Lưu chương trình</button>
           <span id="promotion-selected-count">${selected.size}/10 sản phẩm ghim</span>
           <input id="promotion-search" type="search" placeholder="Tìm sản phẩm" aria-label="Tìm sản phẩm khuyến mãi"></div>
       </form>
       <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>Chọn</th><th>Sản phẩm</th><th>Danh mục</th><th>Giá bán</th><th>Tồn kho</th></tr></thead>
-      <tbody>${products.map((product) => `<tr data-promotion-row><td><input type="checkbox" data-promotion-product="${Number(product.id)}" ${selected.has(Number(product.id)) ? 'checked' : ''} aria-label="Chọn ${escapeHtml(productName(product))}"></td>
-        <td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.ten_danh_muc || '')}</td><td>${formatVnd(productPrice(product))}</td><td>${Number(product.so_luong_ton) || 0}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${products.map((product) => {
+        const stock = getAdminStock(product);
+        const expiryNote = stock.expired > 0 ? `<small class="admin-product-expired-note">${stock.expired} đã hết hạn</small>` : '';
+        return `<tr data-promotion-row><td><input type="checkbox" data-promotion-product="${Number(product.id)}" ${selected.has(Number(product.id)) ? 'checked' : ''} aria-label="Chọn ${escapeHtml(productName(product))}"></td>
+          <td>${escapeHtml(productName(product))}</td><td>${escapeHtml(product.ten_danh_muc || '')}</td><td>${formatVnd(productPrice(product))}</td><td>${stock.available ?? '—'}${expiryNote}</td></tr>`;
+      }).join('')}</tbody></table></div>
     </section>`;
   root.querySelectorAll('[data-promotion-product]').forEach((box) => box.addEventListener('change', updateSelection));
-  bindPromotionDateInputs();
+  bindPromotionDateInputs(current.ngay_bat_dau || startDisplay, current.ngay_ket_thuc || endDisplay);
   qs('#promotion-random').addEventListener('click', chooseRandom);
   qs('#promotion-save').form.addEventListener('submit', save);
   qs('#promotion-search').addEventListener('input', (event) => {
@@ -102,34 +103,37 @@ function render() {
   });
 }
 
-function bindPromotionDateInputs() {
+function bindPromotionDateInputs(startValue, endValue) {
   const form = qs('#promotion-form');
-  const names = ['ngay_bat_dau', 'ngay_ket_thuc'];
+  const start = mountDateField(qs('#promotion-date-ngay_bat_dau'), {
+    name: 'ngay_bat_dau', label: 'Ngày bắt đầu', required: true, value: startValue,
+  });
+  const end = mountDateField(qs('#promotion-date-ngay_ket_thuc'), {
+    name: 'ngay_ket_thuc', label: 'Ngày kết thúc', required: true, value: endValue,
+  });
   const clearError = (name) => {
     form.querySelector(`[data-error="${name}"]`).textContent = '';
-    form.elements[name].removeAttribute('aria-invalid');
+    const field = form.querySelector(`#promotion-date-${name}`);
+    field.dateInput.setAttribute('aria-invalid', 'false');
+    field.removeAttribute('aria-invalid');
   };
-
-  names.forEach((name) => {
-    const input = form.elements[name];
-    const picker = form.querySelector(`[data-date-picker="${name}"]`);
-    input.addEventListener('input', (event) => {
-      formatDateInput(event);
-      picker.value = isoDateFromDisplay(input.value);
-      clearError(name);
-    });
-    picker.addEventListener('change', () => {
-      input.value = displayDateFromIso(picker.value);
-      clearError(name);
-    });
-  });
+  const updateBounds = () => {
+    if (start.value) end.setBounds({ min: start.value });
+    else end.setBounds({ min: '' });
+    if (end.value) start.setBounds({ max: end.value });
+    else start.setBounds({ max: '' });
+  };
+  start.addEventListener('change', () => { clearError('ngay_bat_dau'); updateBounds(); });
+  end.addEventListener('change', () => { clearError('ngay_ket_thuc'); updateBounds(); });
+  updateBounds();
 }
 
 function showDateError(name, message) {
   const form = qs('#promotion-form');
-  const input = form.elements[name];
+  const input = form.querySelector(`#promotion-date-${name}`);
   form.querySelector(`[data-error="${name}"]`).textContent = message;
   input.setAttribute('aria-invalid', 'true');
+  input.dateInput.setAttribute('aria-invalid', 'true');
   input.focus();
 }
 
@@ -165,7 +169,7 @@ async function load() {
 
 async function chooseRandom() {
   if (!promotion) {
-    const candidates = products.filter((product) => Number(product.so_luong_ton) > 0
+    const candidates = products.filter((product) => getAdminStock(product).available > 0
       && Number(product.trang_thai) === 1);
     selectedIds = candidates.sort(() => Math.random() - 0.5).slice(0, 10)
       .map((product) => Number(product.id));
@@ -192,10 +196,12 @@ async function save(event) {
   const form = qs('#promotion-form');
   form.querySelectorAll('[data-error]').forEach((node) => { node.textContent = ''; });
   ['ngay_bat_dau', 'ngay_ket_thuc'].forEach((name) => {
-    form.elements[name].removeAttribute('aria-invalid');
+    const field = form.querySelector(`#promotion-date-${name}`);
+    field.removeAttribute('aria-invalid');
+    field.dateInput.setAttribute('aria-invalid', 'false');
   });
-  const startDate = isoDateFromDisplay(form.elements.ngay_bat_dau.value);
-  const endDate = isoDateFromDisplay(form.elements.ngay_ket_thuc.value);
+  const startDate = String(form.elements.ngay_bat_dau.value || '');
+  const endDate = String(form.elements.ngay_ket_thuc.value || '');
   if (!startDate) {
     showDateError('ngay_bat_dau', 'Vui lòng nhập ngày bắt đầu hợp lệ theo dd/mm/yyyy.');
     return;

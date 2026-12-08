@@ -1,5 +1,6 @@
 // account.js - hồ sơ thành viên và các lối tắt tài khoản
 import { api, ApiError } from '../core/api.js';
+import { logout as logoutSession } from '../core/auth.js';
 import { escapeHtml, qs, setBusy, toast } from '../core/ui.js';
 import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
@@ -123,14 +124,7 @@ async function logout(event) {
   if (!confirmed) return;
 
   setBusy(button, true);
-  try {
-    await api.post('/auth/logout');
-    toast('Đã đăng xuất');
-    location.assign('dang-nhap.html');
-  } catch (error) {
-    setBusy(button, false);
-    toast(error instanceof ApiError ? error.message : 'Không thể đăng xuất. Vui lòng thử lại.', 'error');
-  }
+  await logoutSession('/auth/logout', 'dang-nhap.html');
 }
 
 await mountHeader(qs('#site-header'));

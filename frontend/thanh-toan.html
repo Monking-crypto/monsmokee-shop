@@ -12,11 +12,90 @@
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/components.css">
   <link rel="stylesheet" href="assets/css/customer.css">
+  <link rel="stylesheet" href="assets/css/checkout.css">
+  <link rel="stylesheet" href="assets/css/date-fields.css">
 </head>
 <body>
-  <main class="ms-container checkout-placeholder">
-    <a href="gio-hang.html">← Quay lại giỏ hàng</a>
-    <section class="ms-state"><strong>Đang phát triển</strong>Trang thanh toán sẽ sớm được hoàn thiện.</section>
+  <div id="site-header"></div>
+  <main class="ms-container checkout-page" id="checkout-app" aria-busy="true">
+    <a class="checkout-back" href="gio-hang.html"><i class="bi bi-arrow-left" aria-hidden="true"></i> Quay lại giỏ hàng</a>
+    <h1>Thanh toán</h1>
+    <p id="checkout-state" class="ms-state" role="status" aria-live="polite">Đang tải thông tin thanh toán…</p>
+    <div id="checkout-error" class="checkout-alert" role="alert" hidden></div>
+    <div id="checkout-layout" class="checkout-layout" hidden>
+      <form id="checkout-form" class="checkout-card" novalidate>
+        <fieldset class="checkout-fulfillment">
+          <legend>Hình thức nhận hàng</legend>
+          <label><input type="radio" name="hinh_thuc_nhan" value="GIAO_HANG"> Giao hàng</label>
+          <label><input type="radio" name="hinh_thuc_nhan" value="CLICK_COLLECT"> Nhận tại cửa hàng</label>
+        </fieldset>
+
+        <section class="checkout-section">
+          <h2>Thông tin người nhận</h2>
+          <div class="field">
+            <label for="checkout-name">Họ tên người nhận</label>
+            <div class="field__box"><input id="checkout-name" name="ten_nguoi_nhan" autocomplete="name" required maxlength="100"></div>
+            <p class="field__error" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="checkout-phone">Số điện thoại</label>
+            <div class="field__box"><input id="checkout-phone" name="so_dien_thoai" type="tel" inputmode="numeric" autocomplete="tel" maxlength="10" required></div>
+            <p class="field__error" role="alert"></p>
+          </div>
+        </section>
+
+        <section id="checkout-delivery-fields" class="checkout-section" hidden>
+          <h2>Địa chỉ giao hàng</h2>
+          <fieldset class="checkout-delivery-preference">
+            <legend>Thời gian giao hàng mong muốn</legend>
+            <label><input type="radio" name="kieu_gio_giao" value="CANG_SOM" checked>
+              <span><strong>Càng sớm càng tốt</strong><small>Ưu tiên giao đơn sớm nhất có thể.</small></span>
+            </label>
+            <label><input type="radio" name="kieu_gio_giao" value="TRONG_NGAY_HOAC_NGAY_MAI">
+              <span><strong>Giao trong ngày hoặc ngày mai</strong><small>Chọn lựa chọn này nếu bạn linh hoạt thời gian nhận.</small></span>
+            </label>
+            <p>Cửa hàng sẽ báo khung giờ giao qua email sau khi xác nhận đơn.</p>
+          </fieldset>
+          <p id="checkout-area" class="checkout-area"></p>
+          <button id="checkout-change-area" class="link-btn" type="button">Chọn khu vực khác</button>
+          <div class="field">
+            <label for="checkout-address">Số nhà và tên đường</label>
+            <div class="field__box"><input id="checkout-address" name="dia_chi" autocomplete="street-address" maxlength="255" required></div>
+            <p class="field__error" role="alert"></p>
+          </div>
+        </section>
+
+        <section id="checkout-pickup-fields" class="checkout-section" hidden>
+          <h2>Thời gian nhận hàng</h2>
+          <div class="field">
+            <label for="checkout-appointment-date-display">Ngày và giờ hẹn</label>
+            <div class="field__box"><div id="checkout-appointment" aria-label="Ngày và giờ hẹn"></div></div>
+            <p class="field__error" role="alert"></p>
+            <small class="checkout-hint">Chọn khung giờ cửa hàng đang hoạt động. Thời gian sẽ được máy chủ kiểm tra khi đặt hàng.</small>
+          </div>
+        </section>
+
+        <section class="checkout-section">
+          <h2>Thanh toán</h2>
+          <p class="checkout-payment"><i class="bi bi-cash-coin" aria-hidden="true"></i> Thanh toán khi nhận hàng (COD)</p>
+          <div class="field">
+            <label for="checkout-note">Ghi chú <span>(không bắt buộc)</span></label>
+            <div class="field__box"><textarea id="checkout-note" name="ghi_chu" rows="3" maxlength="500"></textarea></div>
+            <p class="field__error" role="alert"></p>
+          </div>
+        </section>
+        <button id="checkout-submit" class="ms-btn ms-btn--green ms-btn--block" type="submit" disabled>Đặt hàng</button>
+      </form>
+
+      <aside id="checkout-summary" class="checkout-card checkout-summary" aria-live="polite">
+        <h2>Tóm tắt đơn hàng</h2>
+        <p id="checkout-preview-state" class="checkout-hint">Đang tính tổng đơn hàng…</p>
+        <div id="checkout-preview-content"></div>
+      </aside>
+    </div>
   </main>
+  <div id="site-footer"></div>
+  <div id="bottom-nav"></div>
+  <script type="module" src="assets/js/pages/checkout.js"></script>
 </body>
 </html>

@@ -3,7 +3,9 @@ import { ApiError } from '../core/api.js';
 import { addCartItem } from '../core/cart.js';
 import { escapeHtml, toast } from '../core/ui.js';
 import { formatVnd, formatDate } from '../core/format.js';
+import { labelOf, PROMOTION_TYPE_LABELS } from '../core/constants.js';
 import { daysUntilExpiry, imageUrl } from '../core/catalog.js';
+import { getStockLimit, getStockQuantity, isOutOfStock } from '../core/stock.js';
 import { confirmDialog } from './confirm-dialog.js';
 
 const productRecords = new Map();
@@ -22,9 +24,6 @@ function normalizeProduct(product) {
     nhan_khuyen_mai: product.nhan_khuyen_mai || null,
     danh_muc_id: product.danh_muc_id ?? category.id,
     danh_muc_slug: product.danh_muc_slug || category.slug || '',
-    con_hang: typeof product.con_hang === 'boolean'
-      ? product.con_hang
-      : Number(product.so_luong_ton) > 0,
   };
 }
 
@@ -33,15 +32,15 @@ export function productCard(product, options = {}) {
   const recordKey = `${item.id}:${item.gia_hieu_luc}:${item.phan_tram_giam}`;
   productRecords.set(recordKey, item);
   const sale = Number(item.phan_tram_giam) > 0;
-  const hasStock = item.so_luong_ton !== undefined && item.so_luong_ton !== null
-    && item.so_luong_ton !== '' && Number.isFinite(Number(item.so_luong_ton));
-  const out = hasStock ? Number(item.so_luong_ton) <= 0 : item.con_hang === false;
+  const stockQuantity = getStockQuantity(item);
+  const stockLimit = getStockLimit(item);
+  const out = isOutOfStock(item);
   const price = item.gia_hieu_luc;
   const expiryDays = Number(item.near_expiry_days) || daysUntilExpiry(item.hsd);
   const promotionFlag = item.nhan_khuyen_mai === 'THU_SAU'
-    ? '<span class="pc__flag pc__flag--friday">Siêu sale Thứ 6</span>'
+    ? `<span class="pc__flag pc__flag--friday">${escapeHtml(labelOf(PROMOTION_TYPE_LABELS, item.nhan_khuyen_mai))}</span>`
     : item.nhan_khuyen_mai === 'CAN_HAN'
-      ? '<span class="pc__flag pc__flag--expiry">Cận hạn</span>'
+      ? `<span class="pc__flag pc__flag--expiry">${escapeHtml(labelOf(PROMOTION_TYPE_LABELS, item.nhan_khuyen_mai))}</span>`
       : sale ? `<span class="pc__flag">-${Number(item.phan_tram_giam)}%</span>` : '';
   const flag = item.sap_dien_ra
     ? '<span class="pc__flag pc__flag--soon">Sắp diễn ra</span>'
@@ -50,7 +49,7 @@ export function productCard(product, options = {}) {
     ? `<span class="expiry-days expiry-days--${expiryDays <= 3 ? 'urgent' : expiryDays <= 7 ? 'soon' : 'later'}">Còn ${expiryDays} ngày</span>`
     : '';
   const stock = options.showStock
-    ? `<span class="pc__stock">${out ? 'Hết hàng' : hasStock ? `Còn ${Number(item.so_luong_ton)} sản phẩm` : item.con_hang ? 'Còn hàng' : ''}</span>`
+    ? `<span class="pc__stock">${out ? 'Hết hàng' : stockLimit !== null && stockQuantity !== null ? `Còn ${stockQuantity} sản phẩm` : item.con_hang === true ? 'Còn hàng' : ''}</span>`
     : '';
   const rank = options.rank
     ? `<span class="best-rank${options.rank <= 3 ? ' best-rank--top' : ''}" aria-label="Hạng ${options.rank}">${options.rank}</span>`
