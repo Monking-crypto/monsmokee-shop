@@ -1,11 +1,20 @@
 // order-detail.js - chi tiết và thao tác xử lý đơn hàng theo API Admin
-import { api, ApiError } from '../core/api.js';
+import { api, ApiError, serverNow } from '../core/api.js';
 import { escapeHtml, qs, toast } from '../core/ui.js';
-import { formatDate, formatDateTime, formatVnd } from '../core/format.js';
+import { formatDate, formatDateTime, formatVnd, toApiDate, toApiDateTime } from '../core/format.js';
 import { labelOf, ORDER_STATUS_LABELS, ORDER_STATUS_META, ORDER_RECEIVE_LABELS, PAYMENT_METHOD_LABELS } from '../core/constants.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 import { reasonDialog } from '../components/reason-dialog.js';
 import { runAfterOrderChange } from '../core/order-attention-logic.js';
+import { mountDateField } from '../components/date-field.js';
+import { getStoreInfo } from '../core/store-info.js';
+import {
+  deliveryTimeOptions,
+  FALLBACK_DELIVERY_WINDOWS,
+  normalizeDeliveryWindows,
+  suggestedDeliveryWindows,
+  validateDeliveryWindow,
+} from '../core/delivery-window.js';
 
 const root = qs('#admin-page-content');
 const id = new URLSearchParams(location.search).get('id');
@@ -13,6 +22,7 @@ let order = null;
 let busy = false;
 let cancelDialogOpen = false;
 let activeDeliveryDialog = null;
+let openingDeliveryDialog = false;
 
 function receiveMethodLabel(value) {
   return labelOf(ORDER_RECEIVE_LABELS, value);
@@ -24,10 +34,6 @@ function addressLabel(address) {
   return [address.chi_tiet, address.phuong_xa, address.quan_huyen, address.tinh]
     .filter(Boolean)
     .join(', ') || '—';
-}
-
-function localDateTimeValue(value = new Date()) {
-  return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 function dateTimeInputValue(value) {
@@ -179,38 +185,82 @@ async function updateStatus() {
   }
 }
 
-function openDeliveryWindowDialog(mode) {
-  if (busy || activeDeliveryDialog || order.hinh_thuc_nhan !== 'GIAO_HANG') return;
+async function openDeliveryWindowDialog(mode) {
+  if (busy || activeDeliveryDialog || openingDeliveryDialog || order.hinh_thuc_nhan !== 'GIAO_HANG') return;
+  openingDeliveryDialog = true;
   const isUpdate = mode === 'update';
   const returnFocus = document.activeElement;
+  let storeInfo;
+  try {
+    storeInfo = await getStoreInfo();
+  } catch (error) {
+    openingDeliveryDialog = false;
+    toast(error instanceof Error ? error.message : 'Không tải được giờ hoạt động cửa hàng.', 'error');
+    return;
+  }
+  openingDeliveryDialog = false;
+  if (!root.isConnected || busy || activeDeliveryDialog) return;
+
+  const windows = normalizeDeliveryWindows(storeInfo.clickCollectWindows).length
+    ? storeInfo.clickCollectWindows
+    : FALLBACK_DELIVERY_WINDOWS;
+  const today = toApiDate(serverNow());
+  const tomorrow = shiftApiDate(today, 1);
+  const existingFrom = dateTimeInputValue(order.gio_giao_du_kien_tu);
+  const existingTo = dateTimeInputValue(order.gio_giao_du_kien_den);
+  const initialDate = existingFrom.slice(0, 10) || today;
   const dialog = document.createElement('div');
-  const now = new Date();
-  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  const maxDateTime = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}T23:59`;
   dialog.className = 'admin-delivery-dialog';
   dialog.innerHTML = `<div class="admin-delivery-dialog__scrim" data-delivery-close></div>
     <section class="admin-delivery-dialog__panel" role="dialog" aria-modal="true"
       aria-labelledby="admin-delivery-title" aria-describedby="admin-delivery-description" tabindex="-1">
-      <h2 id="admin-delivery-title">${isUpdate ? 'Sửa khung giờ giao' : 'Xác nhận và lên lịch giao'}</h2>
-      <p id="admin-delivery-description">Đơn ${escapeHtml(order.ma_don)} · Khách chọn: <strong>${escapeHtml(deliveryPreferenceLabel(order.kieu_gio_giao))}</strong></p>
+      <header class="admin-delivery-dialog__header">
+        <div><span class="admin-delivery-dialog__eyebrow">${isUpdate ? 'CẬP NHẬT LỊCH GIAO' : 'XÁC NHẬN ĐƠN HÀNG'}</span>
+          <h2 id="admin-delivery-title">${isUpdate ? 'Sửa khung giờ giao' : 'Xác nhận và lên lịch giao'}</h2>
+          <p id="admin-delivery-description">Đơn <strong>${escapeHtml(order.ma_don)}</strong></p></div>
+        <button type="button" class="admin-delivery-dialog__icon-close" data-delivery-close aria-label="Đóng hộp thoại">×</button>
+      </header>
       <form class="admin-delivery-dialog__form" novalidate>
-        <label for="delivery-window-from">Giao từ *</label>
-        <input id="delivery-window-from" name="gio_giao_du_kien_tu" type="datetime-local" required
-          min="${localDateTimeValue(now)}" max="${maxDateTime}" value="${escapeHtml(dateTimeInputValue(order.gio_giao_du_kien_tu))}"
-          aria-describedby="delivery-window-from-error">
-        <small class="admin-delivery-dialog__field-error" id="delivery-window-from-error" aria-live="polite"></small>
-        <label for="delivery-window-to">Giao đến *</label>
-        <input id="delivery-window-to" name="gio_giao_du_kien_den" type="datetime-local" required
-          min="${localDateTimeValue(now)}" max="${maxDateTime}" value="${escapeHtml(dateTimeInputValue(order.gio_giao_du_kien_den))}"
-          aria-describedby="delivery-window-to-error">
-        <small class="admin-delivery-dialog__field-error" id="delivery-window-to-error" aria-live="polite"></small>
-        <label for="delivery-window-note">Ghi chú giao <span>(không bắt buộc)</span></label>
-        <textarea id="delivery-window-note" name="ghi_chu_giao" rows="3" maxlength="255"
-          placeholder="Ví dụ: Gọi trước khi giao">${escapeHtml(order.ghi_chu_giao || '')}</textarea>
-        <div class="admin-delivery-dialog__meta"><span>Khung giờ cần nằm trong giờ hoạt động hôm nay hoặc ngày mai.</span><span data-delivery-note-count>${Array.from(order.ghi_chu_giao || '').length}/255</span></div>
-        <p class="admin-delivery-dialog__api-error" role="alert" data-delivery-api-error hidden></p>
+        <aside class="admin-delivery-dialog__request" aria-label="Yêu cầu giao hàng của khách">
+          <span class="admin-delivery-dialog__request-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
+          <div><strong>Khách chưa chọn giờ cụ thể</strong>
+           <p>Ưu tiên: <b>${escapeHtml(deliveryPreferenceLabel(order.kieu_gio_giao))}</b>.
+             Cửa hàng xác nhận khung giờ dự kiến bên dưới.</p></div>
+        </aside>
+        <section class="admin-delivery-dialog__section" aria-labelledby="delivery-window-suggestions-title">
+          <div class="admin-delivery-dialog__section-heading"><div><h3 id="delivery-window-suggestions-title">Khung giờ gợi ý</h3>
+           <p>Chọn nhanh một khung phù hợp với giờ hoạt động.</p></div></div>
+          <div class="admin-delivery-dialog__suggestions" data-delivery-suggestions></div>
+        </section>
+        <section class="admin-delivery-dialog__section admin-delivery-dialog__schedule" aria-label="Thời gian giao dự kiến">
+          <div class="admin-delivery-dialog__date">
+           <label for="delivery-window-date-display">Ngày giao <span>*</span></label>
+           <div id="delivery-window-date" data-name="ngay_giao"></div>
+          </div>
+          <div class="admin-delivery-dialog__times">
+           <div><label for="delivery-window-from">Giao từ <span>*</span></label>
+             <select id="delivery-window-from" aria-describedby="delivery-window-from-error">
+               <option value="">Chọn giờ bắt đầu</option></select>
+             <small class="admin-delivery-dialog__field-error" id="delivery-window-from-error" aria-live="polite"></small></div>
+           <span class="admin-delivery-dialog__time-separator" aria-hidden="true">đến</span>
+           <div><label for="delivery-window-to">Giao đến <span>*</span></label>
+             <select id="delivery-window-to" aria-describedby="delivery-window-to-error">
+               <option value="">Chọn giờ kết thúc</option></select>
+             <small class="admin-delivery-dialog__field-error" id="delivery-window-to-error" aria-live="polite"></small></div>
+          </div>
+          <p class="admin-delivery-dialog__summary" data-delivery-summary aria-live="polite">Chọn ngày và giờ để xem tóm tắt lịch giao.</p>
+        </section>
+        <section class="admin-delivery-dialog__section admin-delivery-dialog__note">
+          <label for="delivery-window-note">Ghi chú giao <span>(không bắt buộc)</span></label>
+          <textarea id="delivery-window-note" name="ghi_chu_giao" rows="2" maxlength="255"
+           placeholder="Ví dụ: Gọi trước khi giao">${escapeHtml(order.ghi_chu_giao || '')}</textarea>
+          <div class="admin-delivery-dialog__meta"><span>Tối đa 255 ký tự</span>
+           <span data-delivery-note-count>${Array.from(order.ghi_chu_giao || '').length}/255</span></div>
+          <small class="admin-delivery-dialog__field-error" id="delivery-window-note-error" aria-live="polite"></small>
+        </section>
+        <p class="admin-delivery-dialog__api-error" role="alert" data-delivery-api-error tabindex="-1" hidden></p>
         <footer class="admin-delivery-dialog__actions">
-          <button type="button" class="admin-button" data-delivery-close>Quay lại</button>
+          <button type="button" class="admin-button" data-delivery-close>Đóng</button>
           <button type="submit" class="ms-btn ms-btn--green" data-delivery-submit>
             <span data-delivery-submit-label>${isUpdate ? 'Cập nhật khung giờ' : 'Xác nhận đơn và xuất kho'}</span>
           </button>
@@ -220,20 +270,95 @@ function openDeliveryWindowDialog(mode) {
 
   const panel = dialog.querySelector('.admin-delivery-dialog__panel');
   const form = dialog.querySelector('form');
-  const fromInput = form.elements.gio_giao_du_kien_tu;
-  const toInput = form.elements.gio_giao_du_kien_den;
-  const noteInput = form.elements.ghi_chu_giao;
+  const dateField = mountDateField(dialog.querySelector('#delivery-window-date'), {
+    label: 'Ngày giao',
+    required: true,
+    min: today,
+    max: tomorrow,
+    value: initialDate,
+  });
+  const dateInput = dateField.dateInput;
+  const fromInput = form.querySelector('#delivery-window-from');
+  const toInput = form.querySelector('#delivery-window-to');
+  const noteInput = form.querySelector('#delivery-window-note');
+  const suggestions = dialog.querySelector('[data-delivery-suggestions]');
+  const summary = dialog.querySelector('[data-delivery-summary]');
   const fromError = dialog.querySelector('#delivery-window-from-error');
   const toError = dialog.querySelector('#delivery-window-to-error');
+  const noteError = dialog.querySelector('#delivery-window-note-error');
   const apiError = dialog.querySelector('[data-delivery-api-error]');
   const submitButton = dialog.querySelector('[data-delivery-submit]');
   const submitLabel = dialog.querySelector('[data-delivery-submit-label]');
-  const cancelButton = dialog.querySelector('[data-delivery-close]:not(.admin-delivery-dialog__scrim)');
   const noteCount = dialog.querySelector('[data-delivery-note-count]');
   const previousOverflow = document.body.style.overflow;
   const submitText = submitLabel.textContent;
   let sending = false;
   let closing = false;
+
+  function currentTime() {
+    return toApiDateTime(serverNow());
+  }
+
+  function setFieldError(input, target, message) {
+    target.textContent = message;
+    input.setAttribute('aria-invalid', String(Boolean(message)));
+  }
+
+  function refreshEndOptions(preferred = toInput.value) {
+    const times = deliveryTimeOptions(dateField.value, windows, currentTime(), {
+      kind: 'end',
+      startTime: fromInput.value,
+    });
+    toInput.innerHTML = `<option value="">Chọn giờ kết thúc</option>${times.map((time) =>
+      `<option value="${time}">${time}</option>`).join('')}`;
+    toInput.value = times.includes(preferred) ? preferred : '';
+    toInput.disabled = !fromInput.value || !times.length;
+  }
+
+  function refreshStartOptions(preferred = '') {
+    const times = deliveryTimeOptions(dateField.value, windows, currentTime());
+    fromInput.innerHTML = `<option value="">Chọn giờ bắt đầu</option>${times.map((time) =>
+      `<option value="${time}">${time}</option>`).join('')}`;
+    fromInput.value = times.includes(preferred) ? preferred : '';
+    refreshEndOptions();
+  }
+
+  function renderSuggestions() {
+    const options = suggestedDeliveryWindows(dateField.value, windows, currentTime());
+    if (!options.length) {
+      suggestions.innerHTML = '<span class="admin-delivery-dialog__suggestion-empty">Không còn khung giờ phù hợp trong ngày này.</span>';
+      return;
+    }
+    const dayLabel = dateField.value === toApiDate(serverNow()) ? 'Hôm nay' : 'Ngày mai';
+    suggestions.innerHTML = options.map((option) => `<button type="button"
+      class="admin-delivery-dialog__suggestion" data-delivery-from="${option.from}" data-delivery-to="${option.to}">
+      <span>${dayLabel}</span><strong>${option.from} – ${option.to}</strong></button>`).join('');
+  }
+
+  function updateSummary() {
+    const date = dateField.value;
+    const from = fromInput.value;
+    const to = toInput.value;
+    if (!date || !from || !to) {
+      summary.textContent = 'Chọn ngày và giờ để xem tóm tắt lịch giao.';
+      return;
+    }
+    const fromValue = `${date}T${from}`;
+    const toValue = `${date}T${to}`;
+    const startMinutes = Number(from.slice(0, 2)) * 60 + Number(from.slice(3, 5));
+    const endMinutes = Number(to.slice(0, 2)) * 60 + Number(to.slice(3, 5));
+    const duration = endMinutes - startMinutes;
+    summary.innerHTML = `<i class="bi bi-calendar-check" aria-hidden="true"></i>
+      <span><strong>${escapeHtml(formatDateTime(fromValue))} – ${escapeHtml(formatDateTime(toValue))}</strong>
+      <small>Thời lượng dự kiến ${Math.floor(duration / 60)} giờ ${duration % 60 ? `${duration % 60} phút` : ''}</small></span>`;
+  }
+
+  function refreshSchedule({ from = '', to = '' } = {}) {
+    refreshStartOptions(from);
+    refreshEndOptions(to);
+    renderSuggestions();
+    updateSummary();
+  }
 
   function close(force = false) {
     if (closing || (sending && !force)) return;
@@ -248,23 +373,23 @@ function openDeliveryWindowDialog(mode) {
 
   function setSending(value) {
     sending = value;
-    form.querySelectorAll('input,textarea,button').forEach((input) => { input.disabled = value; });
+    form.querySelectorAll('input,select,textarea,button').forEach((input) => { input.disabled = value; });
+    if (!value) toInput.disabled = !fromInput.value || toInput.options.length <= 1;
     submitButton.setAttribute('aria-busy', String(value));
     submitLabel.innerHTML = value
       ? '<span class="admin-delivery-dialog__spinner" aria-hidden="true"></span> Đang xử lý...'
       : submitText;
   }
 
-  function showFieldError(input, target, message) {
-    target.textContent = message;
-    input.setAttribute('aria-invalid', String(Boolean(message)));
-  }
-
   activeDeliveryDialog = { close };
   document.body.style.overflow = 'hidden';
   document.body.append(dialog);
   requestAnimationFrame(() => dialog.classList.add('is-open'));
-  fromInput.focus();
+  refreshSchedule({
+    from: existingFrom.slice(11, 16),
+    to: existingTo.slice(11, 16),
+  });
+  dateInput.focus();
 
   noteInput.addEventListener('input', () => {
     const characters = Array.from(noteInput.value);
@@ -272,6 +397,35 @@ function openDeliveryWindowDialog(mode) {
       noteInput.value = characters.slice(0, 255).join('');
     }
     noteCount.textContent = `${Math.min(characters.length, 255)}/255`;
+    noteError.textContent = '';
+    noteInput.setAttribute('aria-invalid', 'false');
+    apiError.hidden = true;
+  });
+  dateField.addEventListener('change', () => {
+    setFieldError(fromInput, fromError, '');
+    setFieldError(toInput, toError, '');
+    apiError.hidden = true;
+    refreshSchedule();
+  });
+  fromInput.addEventListener('change', () => {
+    setFieldError(fromInput, fromError, '');
+    setFieldError(toInput, toError, '');
+    apiError.hidden = true;
+    refreshEndOptions();
+    updateSummary();
+  });
+  toInput.addEventListener('change', () => {
+    setFieldError(toInput, toError, '');
+    apiError.hidden = true;
+    updateSummary();
+  });
+  suggestions.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-delivery-from]');
+    if (!button) return;
+    refreshSchedule({ from: button.dataset.deliveryFrom, to: button.dataset.deliveryTo });
+    setFieldError(fromInput, fromError, '');
+    setFieldError(toInput, toError, '');
+    apiError.hidden = true;
   });
   dialog.addEventListener('click', (event) => {
     if (event.target.closest('[data-delivery-close]')) close();
@@ -279,12 +433,18 @@ function openDeliveryWindowDialog(mode) {
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      const calendar = dialog.querySelector('.ms-date-calendar:not([hidden])');
+      if (calendar && event.target.closest('.ms-date-field')) {
+        dateField.querySelector('.ms-date-field__toggle').click();
+        return;
+      }
       close();
     } else if (event.ctrlKey && event.key === 'Enter') {
       event.preventDefault();
       form.requestSubmit();
     } else if (event.key === 'Tab') {
-      const focusable = [...panel.querySelectorAll('input:not(:disabled),textarea:not(:disabled),button:not(:disabled)')];
+      const focusable = [...panel.querySelectorAll('input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)')]
+        .filter((element) => element.getClientRects().length > 0);
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -295,29 +455,27 @@ function openDeliveryWindowDialog(mode) {
         first.focus();
       }
     }
-  });
+  }, true);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (sending || closing) return;
-    const from = fromInput.value;
-    const to = toInput.value;
-    showFieldError(fromInput, fromError, '');
-    showFieldError(toInput, toError, '');
+    setFieldError(fromInput, fromError, '');
+    setFieldError(toInput, toError, '');
+    setFieldError(noteInput, noteError, '');
     apiError.hidden = true;
-    let invalid = false;
-    if (!from) {
-      showFieldError(fromInput, fromError, 'Chọn thời điểm bắt đầu giao.');
-      invalid = true;
-    }
-    if (!to) {
-      showFieldError(toInput, toError, 'Chọn thời điểm kết thúc giao.');
-      invalid = true;
-    } else if (from && to <= from) {
-      showFieldError(toInput, toError, 'Thời điểm kết thúc phải sau thời điểm bắt đầu.');
-      invalid = true;
-    }
-    if (invalid) {
-      (fromError.textContent ? fromInput : toInput).focus();
+    const dateValid = dateField.validate();
+    const date = dateField.value;
+    const from = fromInput.value ? `${date}T${fromInput.value}` : '';
+    const to = toInput.value ? `${date}T${toInput.value}` : '';
+    const validation = dateValid ? validateDeliveryWindow(from, to, {
+      now: currentTime(),
+      windows,
+      toleranceSeconds: 0,
+    }) : { field: 'date', message: '' };
+    if (!dateValid || validation) {
+      if (validation?.field === 'from') setFieldError(fromInput, fromError, validation.message);
+      if (validation?.field === 'to') setFieldError(toInput, toError, validation.message);
+      (validation?.field === 'to' ? toInput : validation?.field === 'from' ? fromInput : dateInput).focus();
       return;
     }
 
@@ -347,10 +505,13 @@ function openDeliveryWindowDialog(mode) {
       setSending(false);
       const errors = error instanceof ApiError ? error.errors : null;
       if (errors && typeof errors.gio_giao_du_kien_tu === 'string') {
-        showFieldError(fromInput, fromError, errors.gio_giao_du_kien_tu);
+        setFieldError(fromInput, fromError, errors.gio_giao_du_kien_tu);
       }
       if (errors && typeof errors.gio_giao_du_kien_den === 'string') {
-        showFieldError(toInput, toError, errors.gio_giao_du_kien_den);
+        setFieldError(toInput, toError, errors.gio_giao_du_kien_den);
+      }
+      if (errors && typeof errors.ghi_chu_giao === 'string') {
+        setFieldError(noteInput, noteError, errors.ghi_chu_giao);
       }
       apiError.textContent = error instanceof ApiError
         && error.status === 409
@@ -361,9 +522,15 @@ function openDeliveryWindowDialog(mode) {
       if (error instanceof ApiError && error.status === 409 && error.code === 'ORDER_INVALID_TRANSITION') {
         await load();
       }
-      fromInput.focus();
+      (fromError.textContent ? fromInput : toError.textContent ? toInput : noteError.textContent ? noteInput : apiError).focus();
     }
   });
+}
+
+function shiftApiDate(value, days) {
+  const [year, month, day] = value.split('-').map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${String(shifted.getUTCFullYear()).padStart(4, '0')}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
 }
 
 async function cancelOrder() {
