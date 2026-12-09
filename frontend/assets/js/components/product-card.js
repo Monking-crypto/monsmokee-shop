@@ -32,6 +32,9 @@ export function productCard(product, options = {}) {
   const recordKey = `${item.id}:${item.gia_hieu_luc}:${item.phan_tram_giam}`;
   productRecords.set(recordKey, item);
   const sale = Number(item.phan_tram_giam) > 0;
+  const priceDiffers = item.gia_hieu_luc !== item.gia_ban;
+  const showOldPrice = options.showOldPriceWhenDifferent ? priceDiffers : sale;
+  const showSaleStyle = sale || (options.showOldPriceWhenDifferent && priceDiffers);
   const stockQuantity = getStockQuantity(item);
   const stockLimit = getStockLimit(item);
   const out = isOutOfStock(item);
@@ -71,7 +74,7 @@ export function productCard(product, options = {}) {
       ${stock}
       ${sold}
       <div class="pc__foot">
-        <div class="shelf-tag${sale ? ' is-sale' : ''}"><span class="shelf-tag__price">${formatVnd(price)}</span>${sale ? `<s class="shelf-tag__old">${formatVnd(item.gia_ban)}</s>` : ''}</div>
+        <div class="shelf-tag${showSaleStyle ? ' is-sale' : ''}"><span class="shelf-tag__price">${formatVnd(price)}</span>${showOldPrice ? `<s class="shelf-tag__old">${formatVnd(item.gia_ban)}</s>` : ''}</div>
         <div class="pc__action"><button class="pc__add" type="button" data-add ${out ? 'disabled' : ''} aria-label="Thêm ${escapeHtml(item.ten_san_pham)} vào giỏ">${out ? 'Hết hàng' : 'Thêm'}</button></div>
       </div></div></article>`;
 }

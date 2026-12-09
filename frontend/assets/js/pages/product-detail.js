@@ -9,6 +9,7 @@ import { mountHeader } from '../components/header.js';
 import { mountFooter } from '../components/footer.js';
 import { mountBottomNav } from '../components/bottom-nav.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
+import { bindProductCards, productCard } from '../components/product-card.js';
 
 const root = qs('#product-detail-app');
 const id = new URLSearchParams(location.search).get('id');
@@ -59,6 +60,7 @@ function renderProduct(product) {
   const description = String(product.mo_ta || '').trim();
   const safeName = escapeHtml(product.ten_san_pham || product.ten || 'Sản phẩm');
 
+  root.dataset.productId = String(product.id ?? id);
   root.setAttribute('aria-busy', 'false');
   root.innerHTML = `<nav class="detail-breadcrumb" aria-label="Đường dẫn">
       <a href="index.html">Trang chủ</a><i class="bi bi-chevron-right" aria-hidden="true"></i>
@@ -100,7 +102,8 @@ function renderProduct(product) {
           <p class="detail-order__notice">Giá và tình trạng hàng có thể thay đổi theo thời điểm đặt hàng.</p>
         </section>
       </section>
-    </article>`;
+    </article>
+    <section id="product-suggestions" class="ms-section" aria-labelledby="product-suggestions-title" hidden></section>`;
 
   const imageElement = qs('#detail-image');
   imageElement.addEventListener('error', () => {
@@ -120,6 +123,31 @@ function renderProduct(product) {
     quantityInput.value = String(Math.max(1, Math.min(99, Number.isInteger(quantity) ? quantity : 1)));
   });
   qs('#detail-add').addEventListener('click', addToCart);
+}
+
+async function loadSuggestions(productId) {
+  try {
+    const data = await api.get(`/products/${encodeURIComponent(productId)}/suggestions`);
+    if (new URLSearchParams(location.search).get('id') !== String(productId)
+      || root.dataset.productId !== String(productId)) return;
+
+    const suggestions = Array.isArray(data?.suggestions) ? data.suggestions : [];
+    if (!suggestions.length) return;
+
+    const section = qs('#product-suggestions');
+    if (!section) return;
+    section.innerHTML = `<div class="ms-section__head"><h2 id="product-suggestions-title" class="ms-section__title">Sản phẩm mua kèm</h2></div>
+      <div class="ms-grid">${suggestions.map((product) => productCard(product, {
+        showOldPriceWhenDifferent: true,
+      })).join('')}</div>`;
+    section.hidden = false;
+    bindProductCards(section);
+  } catch (error) {
+    const failure = error instanceof ApiError
+      ? { status: error.status, code: error.code }
+      : 'network error';
+    console.warn('Không tải được sản phẩm mua kèm.', failure);
+  }
 }
 
 function renderReviews(data, user, authError = '') {
@@ -323,6 +351,7 @@ async function loadProduct() {
       return;
     }
     renderProduct(data.product);
+    void loadSuggestions(id);
     await loadReviews();
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
