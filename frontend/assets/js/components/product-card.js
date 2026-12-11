@@ -62,6 +62,9 @@ export function productCard(product, options = {}) {
   const href = `chi-tiet-san-pham.html?id=${encodeURIComponent(item.id)}`;
   const categoryKey = options.categoryKey || item.danh_muc_slug || item.danh_muc_id || '';
   const image = imageUrl(item.hinh_anh);
+  const priceMarkup = options.saleLayout
+    ? `<span class="shelf-tag__current">${formatVnd(price)}</span>${showOldPrice ? `<s class="shelf-tag__old">${formatVnd(item.gia_ban)}</s>` : ''}`
+    : `<span class="shelf-tag__price">${formatVnd(price)}</span>${showOldPrice ? `<s class="shelf-tag__old">${formatVnd(item.gia_ban)}</s>` : ''}`;
   return `<article class="${cls}" data-id="${escapeHtml(item.id)}" data-product-key="${escapeHtml(recordKey)}" data-category-key="${escapeHtml(categoryKey)}">
     ${rank}
     <a class="pc__media" href="${href}" tabindex="-1" aria-hidden="true">
@@ -74,7 +77,7 @@ export function productCard(product, options = {}) {
       ${stock}
       ${sold}
       <div class="pc__foot">
-        <div class="shelf-tag${showSaleStyle ? ' is-sale' : ''}"><span class="shelf-tag__price">${formatVnd(price)}</span>${showOldPrice ? `<s class="shelf-tag__old">${formatVnd(item.gia_ban)}</s>` : ''}</div>
+        <div class="shelf-tag${showSaleStyle ? ' is-sale' : ''}" aria-label="${escapeHtml(`Giá khuyến mãi ${formatVnd(price)}${showOldPrice ? `, giá gốc ${formatVnd(item.gia_ban)}` : ''}`)}">${priceMarkup}</div>
         <div class="pc__action"><button class="pc__add" type="button" data-add ${out ? 'disabled' : ''} aria-label="Thêm ${escapeHtml(item.ten_san_pham)} vào giỏ">${out ? 'Hết hàng' : 'Thêm'}</button></div>
       </div></div></article>`;
 }

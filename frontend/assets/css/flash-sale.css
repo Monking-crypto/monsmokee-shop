@@ -43,7 +43,12 @@
 .flash-sale-grid .pc{min-width:0}
 .flash-sale-grid .pc__media{aspect-ratio:1/1}
 .flash-sale-grid .pc__body{padding:12px}
-.flash-sale-grid .shelf-tag{padding:6px 8px 6px 16px}
+.flash-sale-grid .pc__foot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;width:100%}
+.flash-sale-grid .pc__action{min-width:56px}
+.flash-sale-grid .shelf-tag{width:100%;max-width:100%;padding:6px 8px;background:var(--ms-yellow-soft);border:1.5px solid var(--ms-yellow);border-radius:6px;overflow:hidden}
+.flash-sale-grid .shelf-tag::before{display:none}
+.flash-sale-grid .shelf-tag__current{display:block;max-width:100%;color:var(--ms-red);font-size:clamp(.78rem,1.3vw,1rem);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.15;white-space:nowrap}
+.flash-sale-grid .shelf-tag__old{display:block;max-width:100%;margin-top:2px;font-size:clamp(.68rem,1.1vw,.78rem);line-height:1.15;white-space:nowrap}
 .flash-category-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:0;list-style:none}
 .flash-category-filter button{min-height:38px;padding:0 14px;border:1px solid var(--ms-border);border-radius:var(--ms-radius-pill);background:#fff;color:var(--ms-text);font:inherit;font-size:var(--fs-xs);font-weight:700;cursor:pointer}
 .flash-category-filter button[aria-pressed="true"]{border-color:var(--ms-green);background:var(--ms-green-soft);color:var(--ms-green-dark)}
@@ -74,9 +79,17 @@
 .home-friday__action{display:flex;align-items:center;gap:12px;justify-content:flex-end}
 .home-friday__action .ms-btn{white-space:nowrap}
 .home-friday__products{grid-column:1/-1}
+.home-friday__products .shelf-tag{box-sizing:border-box;min-width:0;max-width:100%}
+.home-friday__products .shelf-tag__price{font-size:clamp(.72rem,1vw,.94rem)}
+.home-friday__products .shelf-tag__old{font-size:clamp(.62rem,.8vw,.74rem);white-space:nowrap}
 .flash-sale-grid[hidden]{display:none}
 @media(min-width:640px){.flash-sale-grid,.flash-best-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}}
 @media(min-width:992px){.flash-sale-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:18px}.flash-best-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}}
+@media(max-width:1199px){
+  .home-friday__products .pc__foot{align-items:flex-start;flex-direction:column;gap:6px}
+  .home-friday__products .shelf-tag.is-sale{width:100%;padding:4px 8px 4px 16px}
+  .home-friday__products .pc__action{align-self:flex-end}
+}
 @media(max-width:700px){
   .flash-hero{grid-template-columns:minmax(0,1fr) auto;min-height:250px;gap:8px;padding:22px 16px}
   .flash-hero__ticket{width:92px;padding:10px 5px}
@@ -85,6 +98,12 @@
   .flash-clock__unit{padding:7px 2px}
   .flash-clock__value{font-size:1.2rem}
   .flash-clock__label{font-size:9px}
+  .flash-sale-grid .pc__foot{gap:6px}
+  .flash-sale-grid .pc__action,.flash-sale-grid .pc__add{min-width:54px}
+  .flash-sale-grid .pc__add{height:34px;padding-inline:6px;font-size:.75rem}
+  .flash-sale-grid .shelf-tag{padding:4px 6px}
+  .flash-sale-grid .shelf-tag__current{font-size:.65rem}
+  .flash-sale-grid .shelf-tag__old{font-size:.58rem}
   .flash-perks{grid-template-columns:1fr;margin-block:14px 22px}
   .flash-perk{min-height:58px;padding:9px 12px}
   .flash-perk+.flash-perk{border-top:1px solid var(--ms-border);border-left:0}
@@ -96,11 +115,18 @@
   .home-friday__tag{width:50px;height:42px}
   .home-friday h2{font-size:var(--fs-md)}
 }
+@media(max-width:420px){
+  .flash-sale-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  .flash-sale-grid .shelf-tag__current{font-size:.78rem}
+  .flash-sale-grid .shelf-tag__old{font-size:.68rem}
+}
 @media(max-width:380px){
   .flash-hero__ticket{width:76px}
   .flash-hero__ticket strong{font-size:1.8rem}
   .flash-clock__value{font-size:1.05rem}
-  .flash-sale-grid{gap:8px}
+  .flash-sale-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  .flash-sale-grid .shelf-tag__current{font-size:.78rem}
+  .flash-sale-grid .shelf-tag__old{font-size:.68rem}
 }
 @media(prefers-reduced-motion:reduce){
   .flash-skeleton__hero,.flash-skeleton__details,.flash-skeleton__products{animation:none}

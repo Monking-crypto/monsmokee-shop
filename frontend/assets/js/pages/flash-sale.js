@@ -155,7 +155,7 @@ function renderSaleProducts(products, data) {
     <div class="flash-section__head"><div><h2 id="flash-products-title">Ưu đãi đang mở bán</h2><p>Tối đa ${Number(data.max_products) || 10} sản phẩm · Không cộng dồn với ưu đãi khác</p></div></div>
     ${filters}<div class="flash-sale-grid">${normalized.map((product) => {
       const { key } = categoryInfo(product);
-      return productCard(product, { showStock: true, categoryKey: key });
+      return productCard(product, { showStock: true, categoryKey: key, saleLayout: true });
     }).join('')}</div>
   </section>`;
 }

@@ -43,7 +43,7 @@ function saleSection() {
     </div></div>
     <div class="home-friday__action"><span class="countdown" id="sale-timer" role="timer" aria-live="off"></span>
       <a class="ms-btn ms-btn--primary" href="sieu-sale-thu-6.html">Xem chương trình</a></div>
-    <div id="sale-thu-6-content">${skeleton()}</div>
+    <div id="sale-thu-6-content" class="home-friday__products">${skeleton()}</div>
   </section>`;
 }
 
